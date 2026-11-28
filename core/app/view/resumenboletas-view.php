@@ -190,6 +190,7 @@ $sellPreselect = isset($_GET['sell']) ? intval($_GET['sell']) : 0;
 <script>
 (function() {
     let boletasData = [];
+    let historialData = [];
     const boletaPreselect = <?php echo intval($boletaPreselect); ?>;
     const sellPreselect = <?php echo intval($sellPreselect); ?>;
     let primeraCarga = true;
@@ -329,6 +330,7 @@ $sellPreselect = isset($_GET['sell']) ? intval($_GET['sell']) : 0;
     }
 
     function renderHistorial(historial) {
+        historialData = historial || [];
         const tbody = $('#tbodyHistorialRc');
         tbody.empty();
 
@@ -337,8 +339,12 @@ $sellPreselect = isset($_GET['sell']) ? intval($_GET['sell']) : 0;
             return;
         }
 
-        historial.forEach(function(h) {
+        historial.forEach(function(h, idx) {
             const obse = (h.des_obse && h.des_obse !== '-') ? escHtml(h.des_obse) : '<span class="text-muted">-</span>';
+            const totalIntentos = parseInt(h.total_intentos || (h.intentos ? h.intentos.length : 0), 10);
+            const btnHistorial = totalIntentos > 1
+                ? '<div class="mt-1"><button type="button" class="btn btn-xs btn-outline-info" onclick="verHistorialObservaciones(' + idx + ')"><i class="fas fa-history mr-1"></i>Ver historial (' + totalIntentos + ')</button></div>'
+                : '';
             const ticketHtml = h.ticket ? '<code class="small">' + escHtml(h.ticket) + '</code>' : '<span class="text-muted">-</span>';
 
             let acciones = '';
@@ -363,12 +369,42 @@ $sellPreselect = isset($_GET['sell']) ? intval($_GET['sell']) : 0;
                 '<td>' + badgeEstadoSfs(h.ind_situ, h.estado_sfs) +
                     (h.fec_envi && h.fec_envi !== '-' ? '<div class="text-muted" style="font-size:10px;">Envío: ' + escHtml(h.fec_envi) + '</div>' : '') +
                 '</td>' +
-                '<td class="obse-text">' + obse + '</td>' +
+                '<td class="obse-text">' + obse + btnHistorial + '</td>' +
                 '<td class="text-center text-nowrap">' + (acciones || '<span class="text-muted">-</span>') + '</td>' +
             '</tr>';
             tbody.append(tr);
         });
     }
+
+    window.verHistorialObservaciones = function(idx) {
+        const item = historialData[idx];
+        if (!item || !item.intentos || !item.intentos.length) return;
+
+        let rowsHtml = '';
+        item.intentos.forEach(function(it, i) {
+            rowsHtml += '<tr>' +
+                '<td class="text-center">' + (item.intentos.length - i) + '</td>' +
+                '<td class="text-nowrap"><b>' + escHtml(it.identificador || '-') + '</b></td>' +
+                '<td class="text-nowrap">' + escHtml(it.fecha || '-') + '</td>' +
+                '<td class="text-nowrap">' + (it.ticket ? '<code>' + escHtml(it.ticket) + '</code>' : '-') + '</td>' +
+                '<td class="text-nowrap"><span class="badge badge-secondary">' + escHtml(it.estado_sunat || '-') + '</span></td>' +
+                '<td class="text-left" style="white-space:normal;">' + escHtml(it.observacion || '-') + '</td>' +
+            '</tr>';
+        });
+
+        Swal.fire({
+            title: 'Historial de envíos y observaciones',
+            html: '<div class="text-left small mb-2"><b>Boletas:</b> ' + escHtml(item.boletas_lista) + '</div>' +
+                  '<div class="table-responsive" style="max-height:340px;">' +
+                      '<table class="table table-sm table-bordered table-striped small mb-0">' +
+                          '<thead class="thead-dark"><tr><th>#</th><th>Identificador</th><th>Fecha</th><th>Ticket</th><th>Estado</th><th>Observación SUNAT</th></tr></thead>' +
+                          '<tbody>' + rowsHtml + '</tbody>' +
+                      '</table>' +
+                  '</div>',
+            width: 820,
+            confirmButtonText: 'Cerrar'
+        });
+    };
 
     window.cargarBoletasResumen = function() {
         const fecha = $('#fechaEmision').val();

@@ -134,7 +134,79 @@ class ResumenBoletaData
             $con->query($sql2);
         }
 
+        $chk3 = $con->query("SHOW TABLES LIKE 'resumen_boleta_historial'");
+        if (!$chk3 || $chk3->num_rows === 0) {
+            $sql3 = "CREATE TABLE IF NOT EXISTS `resumen_boleta_historial` (
+                `id` INT(11) NOT NULL AUTO_INCREMENT,
+                `resumen_id` INT(11) NOT NULL,
+                `identificador` VARCHAR(30) NOT NULL,
+                `ticket` VARCHAR(50) DEFAULT NULL,
+                `estado_sunat` VARCHAR(20) NOT NULL DEFAULT 'pendiente',
+                `cdr_codigo` VARCHAR(20) DEFAULT NULL,
+                `observacion` TEXT DEFAULT NULL,
+                `modo` VARCHAR(15) NOT NULL DEFAULT 'sunat',
+                `user_id` INT(11) DEFAULT NULL,
+                `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (`id`),
+                KEY `idx_rbh_resumen` (`resumen_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+            $con->query($sql3);
+        }
+
         $checked = true;
+    }
+
+    /**
+     * Registra un intento / observación en el historial de un Resumen Diario.
+     */
+    public static function registrarHistorialIntento($resumenId, $identificador, $ticket, $estadoSunat, $cdrCodigo, $observacion, $modo = 'sunat', $userId = 0)
+    {
+        self::ensureTables();
+        $con = Database::getCon();
+        $stmt = $con->prepare(
+            "INSERT INTO resumen_boleta_historial
+                (resumen_id, identificador, ticket, estado_sunat, cdr_codigo, observacion, modo, user_id, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())"
+        );
+        if (!$stmt) return;
+        $rid = intval($resumenId);
+        $uid = intval($userId);
+        $stmt->bind_param("issssssi", $rid, $identificador, $ticket, $estadoSunat, $cdrCodigo, $observacion, $modo, $uid);
+        $stmt->execute();
+        $stmt->close();
+    }
+
+    /**
+     * Busca si ya existe un resumen NO aceptado para exactamente el mismo grupo de boletas y fecha de emisión.
+     */
+    private static function findResumenExistentePorGrupo($fechaEmision, array $boletaIds)
+    {
+        $con = Database::getCon();
+        $sorted = array_map('intval', $boletaIds);
+        sort($sorted);
+        $firmaGrupo = implode(',', $sorted);
+
+        $stmt = $con->prepare(
+            "SELECT r.id, r.identificador, r.ticket, r.estado_sunat, r.cdr_codigo, r.cdr_descripcion, r.created_at,
+                    GROUP_CONCAT(d.boleta_id ORDER BY d.boleta_id ASC SEPARATOR ',') AS grupo_ids
+             FROM resumen_boleta r
+             INNER JOIN resumen_boleta_detalle d ON d.resumen_id = r.id
+             WHERE r.fecha_emision = ?
+             GROUP BY r.id
+             HAVING grupo_ids = ?
+             ORDER BY r.id DESC
+             LIMIT 1"
+        );
+        if (!$stmt) return null;
+        $stmt->bind_param("ss", $fechaEmision, $firmaGrupo);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+
+        if ($row && strtolower(trim((string)($row['estado_sunat'] ?? ''))) !== 'aceptado') {
+            return $row;
+        }
+        return null;
     }
 
     public static function openSfsSqlite()
@@ -750,51 +822,124 @@ class ResumenBoletaData
             }
         }
 
-        // Registrar en MySQL
+        // Registrar en MySQL (si ya existe un resumen pendiente/rechazado del mismo grupo de boletas, actualizarlo y guardar historial)
         $totalBoletas = count($registros);
         $uid = intval($userId);
-        $stmtIns = $con->prepare(
-            "INSERT INTO resumen_boleta
-                (ruc, identificador, num_docu, nom_arch, fecha_emision, fecha_resumen, correlativo,
-                 total_boletas, total_importe, ticket, estado_sunat, cdr_codigo, cdr_descripcion,
-                 codigo_hash, fecha_envio_sunat, user_id, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())"
-        );
-        $stmtIns->bind_param(
-            "ssssssiidssssssi",
-            $ruc,
+        $boletaIdsGrupo = array_map(function ($r) { return intval($r['boleta_id']); }, $registros);
+        $existente = self::findResumenExistentePorGrupo($fechaEmisionUnica, $boletaIdsGrupo);
+
+        if ($existente) {
+            $resumenId = intval($existente['id']);
+            // Si aún no tiene entradas en historial, respaldar el estado previo antes de actualizar
+            $chkHist = $con->query("SELECT COUNT(*) AS cnt FROM resumen_boleta_historial WHERE resumen_id = $resumenId");
+            $cntHist = ($chkHist && ($rh = $chkHist->fetch_assoc())) ? intval($rh['cnt']) : 0;
+            if ($cntHist === 0) {
+                self::registrarHistorialIntento(
+                    $resumenId,
+                    $existente['identificador'],
+                    $existente['ticket'] ?? null,
+                    $existente['estado_sunat'] ?? 'pendiente',
+                    $existente['cdr_codigo'] ?? null,
+                    $existente['cdr_descripcion'] ?? '',
+                    'sunat',
+                    $uid
+                );
+            }
+
+            $stmtUpd = $con->prepare(
+                "UPDATE resumen_boleta
+                 SET ruc = ?, identificador = ?, num_docu = ?, nom_arch = ?, fecha_resumen = ?,
+                     correlativo = ?, total_boletas = ?, total_importe = ?, ticket = ?,
+                     estado_sunat = ?, cdr_codigo = ?, cdr_descripcion = ?, codigo_hash = ?,
+                     fecha_envio_sunat = ?, user_id = ?
+                 WHERE id = ?"
+            );
+            $stmtUpd->bind_param(
+                "sssssiidssssssii",
+                $ruc,
+                $identificador,
+                $numDocu,
+                $nomArch,
+                $fechaResumen,
+                $correlativo,
+                $totalBoletas,
+                $totalImporte,
+                $ticket,
+                $estadoSunat,
+                $cdrCodigo,
+                $cdrDescripcion,
+                $codigoHash,
+                $fechaEnvioSunat,
+                $uid,
+                $resumenId
+            );
+            $stmtUpd->execute();
+            $stmtUpd->close();
+
+            // Actualizar tip_estado en detalle si cambió
+            $stmtUpdDet = $con->prepare("UPDATE resumen_boleta_detalle SET tip_estado = ? WHERE resumen_id = ? AND boleta_id = ?");
+            foreach ($registros as $reg) {
+                $bid = intval($reg['boleta_id']);
+                $stmtUpdDet->bind_param("sii", $reg['tip_estado'], $resumenId, $bid);
+                $stmtUpdDet->execute();
+            }
+            $stmtUpdDet->close();
+        } else {
+            $stmtIns = $con->prepare(
+                "INSERT INTO resumen_boleta
+                    (ruc, identificador, num_docu, nom_arch, fecha_emision, fecha_resumen, correlativo,
+                     total_boletas, total_importe, ticket, estado_sunat, cdr_codigo, cdr_descripcion,
+                     codigo_hash, fecha_envio_sunat, user_id, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())"
+            );
+            $stmtIns->bind_param(
+                "ssssssiidssssssi",
+                $ruc,
+                $identificador,
+                $numDocu,
+                $nomArch,
+                $fechaEmisionUnica,
+                $fechaResumen,
+                $correlativo,
+                $totalBoletas,
+                $totalImporte,
+                $ticket,
+                $estadoSunat,
+                $cdrCodigo,
+                $cdrDescripcion,
+                $codigoHash,
+                $fechaEnvioSunat,
+                $uid
+            );
+            $stmtIns->execute();
+            $resumenId = $stmtIns->insert_id;
+            $stmtIns->close();
+
+            $stmtDet = $con->prepare(
+                "INSERT INTO resumen_boleta_detalle (resumen_id, boleta_id, sell_id, tipo_doc, serie, comprobante, tip_estado, importe)
+                 VALUES (?, ?, ?, '03', ?, ?, ?, ?)"
+            );
+            foreach ($registros as $reg) {
+                $bid = intval($reg['boleta_id']);
+                $sid = intval($reg['sell_id']);
+                $imp = floatval($reg['sumImpVenta'] ?: $reg['sumPrecioVenta']);
+                $stmtDet->bind_param("iiisssd", $resumenId, $bid, $sid, $reg['SERIE'], $reg['COMPROBANTE'], $reg['tip_estado'], $imp);
+                $stmtDet->execute();
+            }
+            $stmtDet->close();
+        }
+
+        // Registrar este intento en el historial de observaciones
+        self::registrarHistorialIntento(
+            $resumenId,
             $identificador,
-            $numDocu,
-            $nomArch,
-            $fechaEmisionUnica,
-            $fechaResumen,
-            $correlativo,
-            $totalBoletas,
-            $totalImporte,
             $ticket,
             $estadoSunat,
             $cdrCodigo,
             $cdrDescripcion,
-            $codigoHash,
-            $fechaEnvioSunat,
+            $modo,
             $uid
         );
-        $stmtIns->execute();
-        $resumenId = $stmtIns->insert_id;
-        $stmtIns->close();
-
-        $stmtDet = $con->prepare(
-            "INSERT INTO resumen_boleta_detalle (resumen_id, boleta_id, sell_id, tipo_doc, serie, comprobante, tip_estado, importe)
-             VALUES (?, ?, ?, '03', ?, ?, ?, ?)"
-        );
-        foreach ($registros as $reg) {
-            $bid = intval($reg['boleta_id']);
-            $sid = intval($reg['sell_id']);
-            $imp = floatval($reg['sumImpVenta'] ?: $reg['sumPrecioVenta']);
-            $stmtDet->bind_param("iiisssd", $resumenId, $bid, $sid, $reg['SERIE'], $reg['COMPROBANTE'], $reg['tip_estado'], $imp);
-            $stmtDet->execute();
-        }
-        $stmtDet->close();
 
         // Si SUNAT ya aceptó el resumen, sincronizar el estado en `sell`
         if ($estadoSunat === 'aceptado') {
@@ -869,6 +1014,18 @@ class ResumenBoletaData
             $uStmt->close();
         }
 
+        // Registrar consulta de ticket en historial de observaciones
+        self::registrarHistorialIntento(
+            $rid,
+            $row['identificador'],
+            $row['ticket'],
+            $estadoSunat,
+            $cdrCodigo,
+            $cdrDescripcion,
+            'ticket',
+            intval($_SESSION['user_id'] ?? 0)
+        );
+
         if ($estadoSunat === 'aceptado') {
             self::sincronizarVentasResumen($rid, $row['identificador']);
         }
@@ -913,8 +1070,35 @@ class ResumenBoletaData
         $rutaXMLSfs = self::$sfsBaseDir . '/sunat_archivos/sfs/FIRMA';
         $rutaCDRSfs = self::$sfsBaseDir . '/sunat_archivos/sfs/RPTA';
 
+        // Cargar historial de intentos por resumen_id
+        $intentosPorResumen = [];
+        $qHist = $con->query(
+            "SELECT h.resumen_id, h.identificador, h.ticket, h.estado_sunat, h.cdr_codigo,
+                    h.observacion, h.modo, h.created_at
+             FROM resumen_boleta_historial h
+             ORDER BY h.id DESC"
+        );
+        if ($qHist) {
+            while ($hRow = $qHist->fetch_assoc()) {
+                $ridH = intval($hRow['resumen_id']);
+                $intentosPorResumen[$ridH][] = [
+                    'identificador' => $hRow['identificador'],
+                    'ticket'        => $hRow['ticket'] ?? '',
+                    'estado_sunat'  => $hRow['estado_sunat'] ?? '',
+                    'cdr_codigo'    => $hRow['cdr_codigo'] ?? '',
+                    'observacion'   => trim((string)($hRow['observacion'] ?? '')),
+                    'modo'          => $hRow['modo'] ?? 'sunat',
+                    'fecha'         => $hRow['created_at'] ?? '-'
+                ];
+            }
+        }
+
+        // Agrupar por fecha_emision + boletas_lista para mostrar UNA sola fila por grupo de comprobantes
+        $gruposIndex = [];
+
         if ($q) {
             while ($row = $q->fetch_assoc()) {
+                $rid = intval($row['id']);
                 $identificador = $row['identificador'];
                 $numDocu = $row['num_docu'];
                 $nomArch = $row['nom_arch'];
@@ -947,6 +1131,33 @@ class ResumenBoletaData
                     }
                 }
 
+                // Intentos registrados para esta fila
+                $intentosFila = $intentosPorResumen[$rid] ?? [];
+                if (empty($intentosFila)) {
+                    $intentosFila[] = [
+                        'identificador' => $identificador,
+                        'ticket'        => $ticket,
+                        'estado_sunat'  => $estadoDirecto ?: 'pendiente',
+                        'cdr_codigo'    => $row['cdr_codigo'] ?? '',
+                        'observacion'   => $desObse !== '' ? $desObse : 'Sin observaciones',
+                        'modo'          => $ticket !== '' ? 'sunat' : 'sfs',
+                        'fecha'         => $fecEnvi !== '-' ? $fecEnvi : ($row['created_at'] ?? '-')
+                    ];
+                }
+
+                $boletasLista = trim((string)($row['boletas_lista'] ?? ''));
+                $claveGrupo = ($boletasLista !== '') ? ($row['fecha_emision'] . '|' . $boletasLista) : ('id:' . $rid);
+
+                // Si ya existe en el listado un envío más reciente del mismo grupo, solo anexar sus intentos al historial
+                if (isset($gruposIndex[$claveGrupo])) {
+                    $idx = $gruposIndex[$claveGrupo];
+                    foreach ($intentosFila as $itH) {
+                        $historial[$idx]['intentos'][] = $itH;
+                    }
+                    $historial[$idx]['total_intentos'] = count($historial[$idx]['intentos']);
+                    continue;
+                }
+
                 // Buscar XML y CDR primero en storage/ (envío directo) y luego en SFS
                 $xmlFile = $nomArch . '.xml';
                 $xmlUrl  = '';
@@ -971,8 +1182,9 @@ class ResumenBoletaData
                 $aceptado = self::esAceptado($indSitu);
                 $estadoTexto = $indSitu !== '' ? self::getNombreSituacion($indSitu) : 'Pendiente';
 
+                $gruposIndex[$claveGrupo] = count($historial);
                 $historial[] = [
-                    'id'                    => intval($row['id']),
+                    'id'                    => $rid,
                     'ruc'                   => $row['ruc'],
                     'identificador'         => $identificador,
                     'num_docu'              => $numDocu,
@@ -982,7 +1194,7 @@ class ResumenBoletaData
                     'fecha_resumen'         => $row['fecha_resumen'],
                     'total_boletas'         => intval($row['total_boletas']),
                     'total_importe'         => number_format(floatval($row['total_importe']), 2, '.', ''),
-                    'boletas_lista'         => $row['boletas_lista'] ?? '',
+                    'boletas_lista'         => $boletasLista,
                     'usuario'               => $row['username'] ?? '-',
                     'ind_situ'              => $indSitu,
                     'estado_sunat'          => $estadoDirecto,
@@ -995,7 +1207,9 @@ class ResumenBoletaData
                     'cdr_url'               => $cdrUrl,
                     'cdr_name'              => $cdrName,
                     'aceptado'              => $aceptado,
-                    'puede_consultar_ticket'=> ($ticket !== '' && !$aceptado)
+                    'puede_consultar_ticket'=> ($ticket !== '' && !$aceptado),
+                    'intentos'              => $intentosFila,
+                    'total_intentos'        => count($intentosFila)
                 ];
             }
         }
