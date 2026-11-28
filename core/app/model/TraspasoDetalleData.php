@@ -10,7 +10,7 @@ class TraspasoDetalleData {
 	public $operation_id_origen;
 	public $operation_id_destino;
 
-	public function TraspasoDetalleData(){
+	public function __construct(){
 		$this->product_id_destino = "NULL";
 		$this->operation_id_origen = "NULL";
 		$this->operation_id_destino = "NULL";
@@ -23,7 +23,9 @@ class TraspasoDetalleData {
 	}
 
 	public function update_destino(){
-		$sql = "update ".self::$tablename." set product_id_destino=$this->product_id_destino, operation_id_destino=$this->operation_id_destino where id=$this->id";
+		$product_dest = empty($this->product_id_destino) ? "NULL" : intval($this->product_id_destino);
+		$op_dest = empty($this->operation_id_destino) ? "NULL" : intval($this->operation_id_destino);
+		$sql = "update ".self::$tablename." set product_id_destino=$product_dest, operation_id_destino=$op_dest where id=$this->id";
 		return Executor::doit($sql);
 	}
 
@@ -33,7 +35,15 @@ class TraspasoDetalleData {
 		return Model::many($query[0],new TraspasoDetalleData());
 	}
 
-    public function getProductOrigen(){ return ProductData::getById($this->product_id_origen); }
-    public function getProductDestino(){ return ProductData::getById($this->product_id_destino); }
+	public function getTraspaso(){ return TraspasoData::getById($this->traspaso_id); }
+	
+    public function getProductOrigen(){ 
+		$traspaso = $this->getTraspaso();
+		return ProductData::getById($this->product_id_origen, $traspaso->sucursal_origen_id); 
+	}
+    public function getProductDestino(){ 
+		$traspaso = $this->getTraspaso();
+		return ProductData::getById($this->product_id_destino, $traspaso->sucursal_destino_id); 
+	}
 }
 ?>

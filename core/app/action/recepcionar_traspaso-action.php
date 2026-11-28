@@ -31,7 +31,7 @@ if($traspaso->sucursal_destino_id != $sucursal_actual && $user->is_admin != 1){
 $detalles = TraspasoDetalleData::getAllByTraspasoId($id);
 
 foreach($detalles as $item){
-    $product_origen = ProductData::getById($item->product_id_origen);
+    $product_origen = ProductData::getById($item->product_id_origen, $traspaso->sucursal_origen_id);
     
     // Check if product exists in destination branch
     $targetProduct = ProductData::getByDuplicate($product_origen->cod_digemid, $product_origen->barcode, $product_origen->name, $traspaso->sucursal_destino_id);
@@ -83,6 +83,9 @@ foreach($detalles as $item){
     $opIn->q = $item->q;
     $opIn->operation_type_id = OperationTypeData::getByName("entrada")->id;
     $opIn->sell_id = "NULL";
+    $opIn->cu = $product_origen->price_in;
+    $opIn->prec_alt = $product_origen->price_in;
+    $opIn->descuento = 0;
     $origen_name = $traspaso->getOrigen()->nombre;
     $opIn->descripcion = "Ingreso por Traslado del Almacén: " . $origen_name . " (Doc. " . $traspaso->serie . "-" . $traspaso->comprobante . ")";
     $opIn->idpaquete = "";

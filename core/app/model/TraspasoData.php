@@ -13,7 +13,7 @@ class TraspasoData {
 	public $serie;
 	public $comprobante;
 
-	public function TraspasoData(){
+	public function __construct(){
 		$this->fecha_envio = "NOW()";
 	}
 
