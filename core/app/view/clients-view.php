@@ -57,9 +57,23 @@
 								foreach ($clients as $client) {
 									?>
 									<tr style="<?=($client->status == 1) ? '' : 'background: #FFCBD1;'; ?>;">
-										<td><?=$client->numero_documento ?></td>
 										<td>
-											<?php echo $client->lastname . " " . $client->name; ?>
+											<?php
+											$docLabel = 'DNI';
+											if ($client->tipo_documento_id == 4) $docLabel = 'C.E.';
+											elseif ($client->tipo_documento_id == 7) $docLabel = 'PAS';
+											elseif ($client->tipo_documento_id == 6 || strlen($client->numero_documento) == 11) $docLabel = 'RUC';
+											?>
+											<span class="badge badge-secondary"><?=$docLabel?></span> <strong><?=$client->numero_documento ?></strong>
+											<?php if (!empty($client->ruc) && $client->ruc !== $client->numero_documento): ?>
+												<br><small class="text-primary font-weight-bold"><i class="fa fa-building mr-1"></i>RUC: <?=$client->ruc?></small>
+											<?php endif; ?>
+										</td>
+										<td>
+											<?php echo trim($client->lastname . " " . $client->name); ?>
+											<?php if ($client->tipo_persona == 1): ?>
+												<span class="badge badge-info ml-1">Jurídica</span>
+											<?php endif; ?>
 										</td>
 										<td><?=$client->address1; ?></td>
 										<td><?=$client->ubigeo; ?></td>

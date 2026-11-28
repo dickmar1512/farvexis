@@ -32,7 +32,7 @@ function showClientModal(client = null) {
     const confirmButtonText = isEditMode ? 'Actualizar' : 'Guardar';
     
     const initialType = Number(client?.tipo_persona || 3);
-    const initialDocType = initialType == 3 ? 1 : 6;
+    const initialDocType = Number(client?.tipo_documento_id || (initialType == 3 ? 1 : 6));
     
     const formHtml = `
         <style>
@@ -65,20 +65,42 @@ function showClientModal(client = null) {
             <hr class="mt-0 mb-3">
             <div id="natural" style="${initialType == 1 ? 'display: none;' : ''}">
                 <div class="row">
-                    <div class="col-md-4">
+                    <div class="col-md-5">
                         <div class="form-group">
-                            <label for="dni">DNI*</label>
-                            <input type="text" name="dni" class="form-control form-control-sm" id="dni" 
-                                maxlength="8" ${initialType == 3 ? 'required' : ''}
-                                value="${client?.numero_documento || ''}">
+                            <label for="tipo_documento_id">Tipo Doc.*</label>
+                            <select name="tipo_documento_id" id="tipo_documento_id" class="form-control form-control-sm">
+                                <option value="1" ${initialDocType == 1 ? 'selected' : ''}>DNI</option>
+                                <option value="4" ${initialDocType == 4 ? 'selected' : ''}>Carnet Extranjería</option>
+                                <option value="7" ${initialDocType == 7 ? 'selected' : ''}>Pasaporte</option>
+                            </select>
                         </div>
                     </div>
-                    <div class="col-md-8">
+                    <div class="col-md-7">
+                        <div class="form-group">
+                            <label for="dni" id="lblDoc">${initialDocType == 4 ? 'Carnet Extranjería*' : (initialDocType == 7 ? 'Pasaporte*' : 'DNI*')}</label>
+                            <input type="text" name="dni" class="form-control form-control-sm" id="dni" 
+                                maxlength="${initialDocType == 1 ? 8 : 12}" ${initialType == 3 ? 'required' : ''}
+                                placeholder="${initialDocType == 1 ? '8 dígitos' : 'N° Documento'}"
+                                value="${initialType == 3 ? (client?.numero_documento || '') : ''}">
+                        </div>
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="form-group">
+                            <label for="ruc_natural">RUC <span class="badge badge-light border">Opcional</span></label>
+                            <input type="text" name="ruc" class="form-control form-control-sm" id="ruc_natural" 
+                                maxlength="11" placeholder="RUC 11 dígitos (opcional)"
+                                ${initialType == 1 ? 'disabled' : ''}
+                                value="${initialType == 3 ? (client?.ruc || '') : ''}">
+                        </div>
+                    </div>
+                    <div class="col-md-6">
                         <div class="form-group">
                             <label for="name">Nombre(s)*</label>
                             <input type="text" name="name" class="form-control form-control-sm" id="name" 
                                 ${initialType == 3 ? 'required' : ''}
-                                value="${client?.name || ''}">
+                                value="${initialType == 3 ? (client?.name || '') : ''}">
                         </div>
                     </div>
                 </div>
@@ -86,7 +108,7 @@ function showClientModal(client = null) {
                     <label for="lastname">Apellidos*</label>
                     <input type="text" name="lastname" class="form-control form-control-sm" id="lastname" 
                         ${initialType == 3 ? 'required' : ''}
-                        value="${client?.lastname || ''}">
+                        value="${initialType == 3 ? (client?.lastname || '') : ''}">
                 </div>
             </div>
             
@@ -94,10 +116,11 @@ function showClientModal(client = null) {
                 <div class="row">
                     <div class="col-md-4">
                         <div class="form-group">
-                            <label for="ruc">RUC*</label>
-                            <input type="text" name="ruc" class="form-control form-control-sm" id="ruc" 
-                                maxlength="11" ${initialType == 1 ? 'required' : ''}
-                                value="${initialType == 1 ? client?.numero_documento : ''}">
+                            <label for="ruc_juridica">RUC*</label>
+                            <input type="text" name="ruc_juridica" class="form-control form-control-sm" id="ruc_juridica" 
+                                maxlength="11" ${initialType == 1 ? 'required' : 'disabled'}
+                                placeholder="11 dígitos"
+                                value="${initialType == 1 ? (client?.ruc || client?.numero_documento || '') : ''}">
                         </div>
                     </div>
                     <div class="col-md-8">
@@ -105,7 +128,7 @@ function showClientModal(client = null) {
                             <label for="razon_social">Razón Social*</label>
                             <input type="text" name="razon_social" class="form-control form-control-sm" id="razon_social" 
                                 ${initialType == 1 ? 'required' : ''}
-                                value="${initialType == 1 ? client?.name : ''}">
+                                value="${initialType == 1 ? (client?.name || '') : ''}">
                         </div>
                     </div>
                 </div>
@@ -155,7 +178,7 @@ function showClientModal(client = null) {
                 </div>
             </div>
 
-            <div class="alert alert-info mb-0 mt-2"><i class="fas fa-info-circle mr-1"></i> Los campos con (*) son obligatorios</div>
+            <div class="alert alert-info mb-0 mt-2"><i class="fas fa-info-circle mr-1"></i> Los campos con (*) son obligatorios. Para persona natural, el RUC es opcional si emite facturas con negocio.</div>
             ${isEditMode ? `<input type="hidden" name="client_id" id="client_id" value="${client.id}">` : ''}
         </form>
     `;
@@ -173,11 +196,27 @@ function showClientModal(client = null) {
             cancelButton: 'btn btn-secondary btn-sm px-4 ml-2'
         },
         buttonsStyling: false,
-        width: '520px',
+        width: '540px',
         didOpen: () => {
             const depSelect = $('#dep');
             const provSelect = $('#prov');
             const distSelect = $('#dist');
+
+            // Cambio de tipo de documento para persona natural
+            $('#tipo_documento_id').on('change', function() {
+                const docVal = $(this).val();
+                $('#tipodoc').val(docVal);
+                if (docVal == 1) {
+                    $('#lblDoc').text('DNI*');
+                    $('#dni').attr('maxlength', '8').attr('placeholder', '8 dígitos');
+                } else if (docVal == 4) {
+                    $('#lblDoc').text('Carnet Extranjería*');
+                    $('#dni').attr('maxlength', '12').attr('placeholder', 'N° Carnet');
+                } else if (docVal == 7) {
+                    $('#lblDoc').text('Pasaporte*');
+                    $('#dni').attr('maxlength', '12').attr('placeholder', 'N° Pasaporte');
+                }
+            });
 
             // Sequential Ubigeo Loading
             const loadDepartments = async (selectedDep = null) => {
@@ -247,9 +286,14 @@ function showClientModal(client = null) {
                             if (tipo === 3) {
                                 $("#name").val(rpta.data.name);
                             } else {
-                                $("#razon_social").val(rpta.data.name);
+                                const currentOpt = $('input:radio[name=optTipoPersona]:checked').val();
+                                if (currentOpt == 3) {
+                                    if (!$("#name").val()) $("#name").val(rpta.data.name);
+                                } else {
+                                    $("#razon_social").val(rpta.data.name);
+                                }
                             }
-                            $("#address1").val(rpta.data.address1);
+                            if (rpta.data.address1) $("#address1").val(rpta.data.address1);
                             
                             // Si el autocompletado trae ubigeo, cargamos los selectores
                             if (rpta.data.ubigeo) {
@@ -269,8 +313,14 @@ function showClientModal(client = null) {
                 }
             };
 
-            $("#dni").on('change', function() { fillClientData($(this).val(), 3); });
-            $("#ruc").on('change', function() { fillClientData($(this).val(), 1); });
+            $("#dni").on('change', function() {
+                const docType = $('#tipo_documento_id').val();
+                if (docType == 1) {
+                    fillClientData($(this).val(), 3);
+                }
+            });
+            $("#ruc_natural").on('change', function() { fillClientData($(this).val(), 1); });
+            $("#ruc_juridica").on('change', function() { fillClientData($(this).val(), 1); });
 
             // Toggle Natural/Jurídica
             if (!isEditMode) {
@@ -279,12 +329,16 @@ function showClientModal(client = null) {
                     if (type == 3) {
                         $("#natural").show(); $("#juridica").hide();
                         $("#dni, #name, #lastname").attr('required', true);
-                        $("#ruc, #razon_social").attr('required', false);
-                        $("#tipodoc").val(1);
+                        $("#ruc_juridica, #razon_social").attr('required', false);
+                        $("#ruc_natural").prop('disabled', false);
+                        $("#ruc_juridica").prop('disabled', true);
+                        $("#tipodoc").val($('#tipo_documento_id').val());
                     } else {
                         $("#natural").hide(); $("#juridica").show();
                         $("#dni, #name, #lastname").attr('required', false);
-                        $("#ruc, #razon_social").attr('required', true);
+                        $("#ruc_juridica, #razon_social").attr('required', true);
+                        $("#ruc_natural").prop('disabled', true);
+                        $("#ruc_juridica").prop('disabled', false);
                         $("#tipodoc").val(6);
                     }
                 });
@@ -297,7 +351,31 @@ function showClientModal(client = null) {
                 return false;
             }
             const formData = new FormData(form);
-            return Object.fromEntries(formData.entries());
+            const data = Object.fromEntries(formData.entries());
+
+            const optTipo = data.optTipoPersona || 3;
+            if (optTipo == 3) {
+                const docType = data.tipo_documento_id || 1;
+                const docNum = (data.dni || '').trim();
+                if (docType == 1 && docNum.length !== 8) {
+                    Swal.showValidationMessage('El DNI debe tener 8 dígitos');
+                    return false;
+                }
+                const rucVal = (data.ruc || '').trim();
+                if (rucVal.length > 0 && rucVal.length !== 11) {
+                    Swal.showValidationMessage('El RUC opcional debe tener 11 dígitos');
+                    return false;
+                }
+            } else {
+                const rucVal = (data.ruc_juridica || '').trim();
+                if (rucVal.length !== 11) {
+                    Swal.showValidationMessage('El RUC debe tener 11 dígitos');
+                    return false;
+                }
+                data.ruc = rucVal;
+            }
+
+            return data;
         }
     }).then((result) => {
         if (result.isConfirmed) {
