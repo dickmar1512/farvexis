@@ -162,6 +162,9 @@
                     Resultados
                 </h3>
                 <div class="card-tools">
+                    <a href="./?view=resumenboletas" class="btn btn-primary btn-xs mr-2" title="Enviar boletas pendientes o con error mediante Resumen Diario SUNAT">
+                        <i class="fas fa-layer-group mr-1"></i> Resumen Diario Boletas (RC)
+                    </a>
                     <button type="button" class="btn btn-tool" data-card-widget="collapse">
                         <i class="fas fa-minus"></i>
                     </button>

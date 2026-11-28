@@ -181,17 +181,87 @@ try {
             $nombreSituacion = !empty($situacion) ? current($situacion)['nombre'] : 'Pendiente';
         }
 
+        // Si es Boleta (tipo_comprobante = 3) y su envío individual no fue aceptado, verificar si fue enviada vía Resumen Diario (RC)
+        $anuladoPorResumen = false;
+        $resumenAceptadoId = '';
+        if (intval($sell->tipo_comprobante) === 3 && !in_array($estadoSituacion, ["03", "04", "11", "12"])) {
+            $resumenInfo = ResumenBoletaData::getUltimoResumenPorComprobante($sell->serie, $sell->comprobante);
+            if ($resumenInfo) {
+                $rcEstadoDirecto = strtolower(trim((string)($resumenInfo['estado_sunat'] ?? '')));
+                $rcSitu = '';
+                $rcFecEnvi = '';
+                $rcNomArch = $resumenInfo['nom_arch'] ?? '';
+
+                if ($rcEstadoDirecto === 'aceptado') {
+                    $rcSitu = '03';
+                    $rcFecEnvi = !empty($resumenInfo['fecha_envio_sunat']) ? $resumenInfo['fecha_envio_sunat'] : '';
+                } elseif ($sqliteDb) {
+                    $docRc = ResumenBoletaData::findSfsResumenDoc(
+                        $sqliteDb,
+                        $resumenInfo['identificador'],
+                        $resumenInfo['num_docu'],
+                        $resumenInfo['nom_arch']
+                    );
+                    if ($docRc) {
+                        $rcSitu = $docRc['IND_SITU'] ?? '';
+                        $rcFecEnvi = !empty($docRc['FEC_ENVI']) ? $docRc['FEC_ENVI'] : '';
+                        if (!empty($docRc['NOM_ARCH'])) {
+                            $rcNomArch = $docRc['NOM_ARCH'];
+                        }
+                    }
+                }
+
+                if (in_array($rcSitu, ["03", "04", "11", "12"])) {
+                    $estadoSituacion = $rcSitu;
+                    $resumenAceptadoId = $resumenInfo['identificador'];
+                    if ($rcFecEnvi !== '') {
+                        $fechaEnvio = $rcFecEnvi;
+                    }
+                    if ($rcNomArch !== '') {
+                        if (empty($foundXml)) {
+                            if (file_exists('storage/FIRMA/' . $rcNomArch . '.xml')) {
+                                $foundXml = ['storage/FIRMA/' . $rcNomArch . '.xml'];
+                            } elseif (file_exists($rutaXML . '/' . $rcNomArch . '.xml')) {
+                                $foundXml = [$rutaXML . '/' . $rcNomArch . '.xml'];
+                            }
+                        }
+                        if (empty($foundCdr)) {
+                            if (file_exists('storage/RPTA/R-' . $rcNomArch . '.zip')) {
+                                $foundCdr = ['storage/RPTA/R-' . $rcNomArch . '.zip'];
+                            } elseif (file_exists($rutaCDR . '/R' . $rcNomArch . '.zip')) {
+                                $foundCdr = [$rutaCDR . '/R' . $rcNomArch . '.zip'];
+                            }
+                        }
+                    }
+                    if ($resumenInfo['tip_estado'] === '3') {
+                        $anuladoPorResumen = true;
+                        $nombreSituacion = "ANULADO (" . $resumenInfo['identificador'] . ")";
+                    } else {
+                        $sitRc = array_filter($listaSituacion['ListaSituacion'], function($item) use ($rcSitu) {
+                            return $item['id'] == $rcSitu;
+                        });
+                        $nomSitRc = !empty($sitRc) ? current($sitRc)['nombre'] : 'Enviado y Aceptado SUNAT';
+                        $nombreSituacion = $nomSitRc . " (" . $resumenInfo['identificador'] . ")";
+                    }
+                }
+            }
+        }
+
         $isCreditNote = (isset($probar->TIPO_DOC) && $probar->TIPO_DOC == 7);
-        $isRejected   = in_array($estadoSituacion, ["05", "10", "06"]) || ($sell->estado_sunat === 'rechazado');
-        $isAnnulled   = ($sell->estado == 0 || stripos($nombreSituacion, 'anulad') !== false || stripos($nombreSituacion, 'baja') !== false);
+        $isRejected   = in_array($estadoSituacion, ["05", "10", "06"]) || ($sell->estado_sunat === 'rechazado' && $resumenAceptadoId === '');
+        $isAnnulled   = ($anuladoPorResumen || $sell->estado == 0 || stripos($nombreSituacion, 'anulad') !== false || stripos($nombreSituacion, 'baja') !== false);
         $isInvalid    = ($isCreditNote || $isRejected || $isAnnulled);
 
         // Formatear Badge de Estado SUNAT
         $estadoSunatRaw = strtolower(trim($sell->estado_sunat ?? ''));
-        if ($sell->estado == 0) {
+        if ($anuladoPorResumen) {
+            $estadoBadge = '<span class="badge badge-secondary px-2 py-1 shadow-sm" style="font-size:0.82rem;"><i class="fas fa-ban mr-1"></i> Anulado (' . htmlspecialchars($resumenAceptadoId) . ')</span>';
+        } elseif ($sell->estado == 0) {
             $estadoBadge = '<span class="badge badge-secondary px-2 py-1 shadow-sm" style="font-size:0.82rem;"><i class="fas fa-ban mr-1"></i> Anulado</span>';
         } elseif ($isCreditNote) {
             $estadoBadge = '<a href="./notacreditoboletat/'.$probar->SERIE.'-'.$probar->COMPROBANTE.'" class="badge badge-warning px-2 py-1 shadow-sm text-white" style="font-size:0.82rem;"><i class="fas fa-file-invoice mr-1"></i> N.CRE: '.$probar->SERIE.'-'.$probar->COMPROBANTE.'</a>';
+        } elseif ($resumenAceptadoId !== '') {
+            $estadoBadge = '<span class="badge badge-success px-2 py-1 shadow-sm" style="font-size:0.82rem; background-color:#28a745 !important; color:#fff;"><i class="fas fa-check-circle mr-1"></i> Aceptado (' . htmlspecialchars($resumenAceptadoId) . ')</span>';
         } elseif ($estadoSunatRaw === 'aceptado' || in_array($estadoSituacion, ["03", "04", "11", "12"])) {
             $estadoBadge = '<span class="badge badge-success px-2 py-1 shadow-sm" style="font-size:0.82rem; background-color:#28a745 !important; color:#fff;"><i class="fas fa-check-circle mr-1"></i> Aceptado</span>';
         } elseif ($estadoSunatRaw === 'rechazado' || in_array($estadoSituacion, ["05", "06", "10"])) {
@@ -245,6 +315,7 @@ try {
         }
 
         $enviarSunatLink = ($sell->estado_sunat === 'pendiente' || empty($sell->estado_sunat))
+            && $resumenAceptadoId === ''
             && in_array((int)$sell->tipo_comprobante, [1, 3], true)
             && $sell->estado != 0
             ? '<button type="button" class="btn btn-xs btn-outline-sunat" onclick="enviarSunatVenta(' . (int)$sell->id . ')" title="Enviar a SUNAT">SUNAT</button>'

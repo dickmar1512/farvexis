@@ -59,7 +59,11 @@ function reporteAccionesVenta($venta, $ruc, $tipoSunat, $notaRelacionada = null)
         }
     }
     if (($venta->estado_sunat ?? 'pendiente') === 'pendiente') {
-        $html .= '<button type="button" onclick="enviarSunatReporte(' . $id . ')" class="btn btn-outline-warning btn-xs" title="Enviar a SUNAT"><i class="fas fa-paper-plane"></i></button>';
+        $html .= '<button type="button" onclick="enviarSunatReporte(' . $id . ')" class="btn btn-outline-warning btn-xs mr-1" title="Enviar a SUNAT"><i class="fas fa-paper-plane"></i></button>';
+    }
+    if ((int)$venta->tipo_comprobante === 3) {
+        $fechaEmiRc = substr((string)($venta->fecha_emi ?? $venta->created_at ?? date('Y-m-d')), 0, 10);
+        $html .= '<a href="./?view=resumenboletas&fecha=' . urlencode($fechaEmiRc) . '&sell=' . $id . '" class="btn btn-info btn-xs" title="Enviar en Resumen Diario de Boletas (RC)"><i class="fas fa-layer-group"></i></a>';
     }
     return $html;
 }
@@ -118,9 +122,12 @@ if ($tipoFiltro !== 'boleta' && $tipoFiltro !== 'factura') {
             $serieDocMOdifica = $nota->serieDocModifica;
 
             if ($serieDocMOdifica) {
-                $notaDocumento = trim(($notaRelacionada->NOTA_SERIE ?? $notaRelacionada->SERIE ?? '') . '-' . ($notaRelacionada->NOTA_COMPROBANTE ?? $notaRelacionada->COMPROBANTE ?? ''), '-');
-                $comprobanteView = (int)$venta->tipo_comprobante === 3 ? 'notacreditoboletat' : 'notacreditot';
-                $html_comprobante = '<a href="' . reporteEsc(url($notaView, ['num' => $notaDocumento])) . '" class="btn btn-info btn-xs mr-1" title="Ver comprobante que modifica ' . reporteEsc($serieDocMOdifica) . '"><i class="fas fa-file-invoice"></i> N.C. ' . reporteEsc($serieDocMOdifica) . '</a>';
+                $ventaOriginal = SellData::getByNumDoc($serieDocMOdifica);
+                if ($ventaOriginal) {
+                    $html_comprobante = '<a href="' . reporteEsc(url('onesell', ['id' => $ventaOriginal->id, 'tipodoc' => $ventaOriginal->tipo_comprobante])) . '" class="btn btn-info btn-xs mr-1" title="Ver comprobante original ' . reporteEsc($serieDocMOdifica) . '"><i class="fas fa-file-invoice"></i> Doc. ' . reporteEsc($serieDocMOdifica) . '</a>';
+                } else {
+                    $html_comprobante = '<span class="badge badge-info"><i class="fas fa-file-invoice"></i> Doc. ' . reporteEsc($serieDocMOdifica) . '</span>';
+                }
             }
 
             $rows[] = [
@@ -169,7 +176,15 @@ $totalReporte = array_sum(array_column($rows, 'importe'));
         </div>
 
         <div class="card card-success card-outline shadow-sm">
-            <div class="card-header"><h3 class="card-title"><i class="fas fa-list mr-1"></i>Resultados (<?= count($rows) ?>)</h3><div class="card-tools"><strong>Total: S/ <?= number_format($totalReporte, 2) ?></strong></div></div>
+            <div class="card-header d-flex align-items-center justify-content-between">
+                <h3 class="card-title"><i class="fas fa-list mr-1"></i>Resultados (<?= count($rows) ?>)</h3>
+                <div class="card-tools ml-auto d-flex align-items-center" style="gap: 10px;">
+                    <a href="./?view=resumenboletas&fecha=<?= urlencode($fechaInicio) ?>" class="btn btn-primary btn-xs">
+                        <i class="fas fa-layer-group mr-1"></i> Enviar por Resumen Diario (RC)
+                    </a>
+                    <strong>Total: S/ <?= number_format($totalReporte, 2) ?></strong>
+                </div>
+            </div>
             <div class="card-body p-0 table-responsive">
                 <table class="table table-sm table-hover table-striped mb-0 datatable" style="width:100%">
                     <thead class="thead-dark"><tr><th>Fecha</th><th>Tipo</th><th>Comprobante</th><th>Doc. Relacionado</th><th>Cliente</th><th class="text-right">Importe</th><th class="text-center">Estado</th><th class="text-center">Acciones</th></tr></thead>
