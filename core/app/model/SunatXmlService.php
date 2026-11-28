@@ -26,6 +26,161 @@ class SunatXmlService {
         throw new Exception("Tipo de documento no soportado para XML: " . $tipoDoc);
     }
 
+    /**
+     * Genera XML UBL 2.0 (CustomizationID 1.1) para Resumen Diario de Boletas (RC)
+     */
+    public function generarXmlResumen(array $resumen, array $lineas): string {
+        $cfg = $this->config;
+        $identificador = htmlspecialchars($resumen['identificador'], ENT_XML1);
+        $fechaEmision  = htmlspecialchars($resumen['fecha_emision'], ENT_XML1);
+        $fechaResumen  = htmlspecialchars($resumen['fecha_resumen'], ENT_XML1);
+
+        $xml  = '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
+        $xml .= '<SummaryDocuments xmlns="urn:sunat:names:specification:ubl:peru:schema:xsd:SummaryDocuments-1"' . "\n";
+        $xml .= '  xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"' . "\n";
+        $xml .= '  xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"' . "\n";
+        $xml .= '  xmlns:ds="http://www.w3.org/2000/09/xmldsig#"' . "\n";
+        $xml .= '  xmlns:ext="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2"' . "\n";
+        $xml .= '  xmlns:sac="urn:sunat:names:specification:ubl:peru:schema:xsd:SunatAggregateComponents-1">' . "\n";
+        $xml .= '  <ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent/></ext:UBLExtension></ext:UBLExtensions>' . "\n";
+        $xml .= '  <cbc:UBLVersionID>2.0</cbc:UBLVersionID>' . "\n";
+        $xml .= '  <cbc:CustomizationID>1.1</cbc:CustomizationID>' . "\n";
+        $xml .= '  <cbc:ID>' . $identificador . '</cbc:ID>' . "\n";
+        $xml .= '  <cbc:ReferenceDate>' . $fechaEmision . '</cbc:ReferenceDate>' . "\n";
+        $xml .= '  <cbc:IssueDate>' . $fechaResumen . '</cbc:IssueDate>' . "\n";
+
+        $xml .= $this->buildSignature($cfg);
+
+        // Emisor en formato UBL 2.0 (SummaryDocuments)
+        $xml .= '  <cac:AccountingSupplierParty>' . "\n";
+        $xml .= '    <cbc:CustomerAssignedAccountID>' . htmlspecialchars($cfg['ruc'], ENT_XML1) . '</cbc:CustomerAssignedAccountID>' . "\n";
+        $xml .= '    <cbc:AdditionalAccountID>6</cbc:AdditionalAccountID>' . "\n";
+        $xml .= '    <cac:Party>' . "\n";
+        $xml .= '      <cac:PartyLegalEntity>' . "\n";
+        $xml .= '        <cbc:RegistrationName><![CDATA[' . $cfg['razon_social'] . ']]></cbc:RegistrationName>' . "\n";
+        $xml .= '      </cac:PartyLegalEntity>' . "\n";
+        $xml .= '    </cac:Party>' . "\n";
+        $xml .= '  </cac:AccountingSupplierParty>' . "\n";
+
+        $lineNum = 0;
+        foreach ($lineas as $l) {
+            $lineNum++;
+            $moneda    = !empty($l['moneda']) ? $l['moneda'] : 'PEN';
+            $tipoDoc   = !empty($l['tipo_doc']) ? $l['tipo_doc'] : '03';
+            $serieNum  = htmlspecialchars($l['serie_numero'], ENT_XML1);
+            $tipEstado = in_array((string)($l['tip_estado'] ?? '1'), ['1', '2', '3'], true) ? (string)$l['tip_estado'] : '1';
+
+            $tipDocCli = trim((string)($l['tip_doc_usuario'] ?? ''));
+            $numDocCli = trim((string)($l['num_doc_usuario'] ?? ''));
+            if ($tipDocCli === '' || $tipDocCli === '-') {
+                $tipDocCli = '0';
+            }
+            if ($numDocCli === '' || $numDocCli === '-') {
+                $numDocCli = '00000000';
+            }
+
+            $totImpCpe = (float)($l['tot_imp_cpe'] ?? 0);
+            $gravado   = (float)($l['tot_val_gravado'] ?? 0);
+            $exonerado = (float)($l['tot_val_exonerado'] ?? 0);
+            $inafecto  = (float)($l['tot_val_inafecto'] ?? 0);
+            $exportado = (float)($l['tot_val_exportado'] ?? 0);
+            $gratuito  = (float)($l['tot_val_gratuito'] ?? 0);
+            $otroCargo = (float)($l['tot_otro_cargo'] ?? 0);
+            $mtoIgv    = (float)($l['mto_igv'] ?? 0);
+
+            $xml .= '  <sac:SummaryDocumentsLine>' . "\n";
+            $xml .= '    <cbc:LineID>' . $lineNum . '</cbc:LineID>' . "\n";
+            $xml .= '    <cbc:DocumentTypeCode>' . htmlspecialchars($tipoDoc, ENT_XML1) . '</cbc:DocumentTypeCode>' . "\n";
+            $xml .= '    <cbc:ID>' . $serieNum . '</cbc:ID>' . "\n";
+            $xml .= '    <cac:AccountingCustomerParty>' . "\n";
+            $xml .= '      <cbc:CustomerAssignedAccountID>' . htmlspecialchars($numDocCli, ENT_XML1) . '</cbc:CustomerAssignedAccountID>' . "\n";
+            $xml .= '      <cbc:AdditionalAccountID>' . htmlspecialchars($tipDocCli, ENT_XML1) . '</cbc:AdditionalAccountID>' . "\n";
+            $xml .= '    </cac:AccountingCustomerParty>' . "\n";
+            $xml .= '    <cac:Status>' . "\n";
+            $xml .= '      <cbc:ConditionCode>' . $tipEstado . '</cbc:ConditionCode>' . "\n";
+            $xml .= '    </cac:Status>' . "\n";
+            $xml .= '    <sac:TotalAmount currencyID="' . $moneda . '">' . number_format($totImpCpe, 2, '.', '') . '</sac:TotalAmount>' . "\n";
+
+            if ($gravado > 0) {
+                $xml .= '    <sac:BillingPayment>' . "\n";
+                $xml .= '      <cbc:PaidAmount currencyID="' . $moneda . '">' . number_format($gravado, 2, '.', '') . '</cbc:PaidAmount>' . "\n";
+                $xml .= '      <cbc:InstructionID>01</cbc:InstructionID>' . "\n";
+                $xml .= '    </sac:BillingPayment>' . "\n";
+            }
+            if ($exonerado > 0) {
+                $xml .= '    <sac:BillingPayment>' . "\n";
+                $xml .= '      <cbc:PaidAmount currencyID="' . $moneda . '">' . number_format($exonerado, 2, '.', '') . '</cbc:PaidAmount>' . "\n";
+                $xml .= '      <cbc:InstructionID>02</cbc:InstructionID>' . "\n";
+                $xml .= '    </sac:BillingPayment>' . "\n";
+            }
+            if ($inafecto > 0) {
+                $xml .= '    <sac:BillingPayment>' . "\n";
+                $xml .= '      <cbc:PaidAmount currencyID="' . $moneda . '">' . number_format($inafecto, 2, '.', '') . '</cbc:PaidAmount>' . "\n";
+                $xml .= '      <cbc:InstructionID>03</cbc:InstructionID>' . "\n";
+                $xml .= '    </sac:BillingPayment>' . "\n";
+            }
+            if ($exportado > 0) {
+                $xml .= '    <sac:BillingPayment>' . "\n";
+                $xml .= '      <cbc:PaidAmount currencyID="' . $moneda . '">' . number_format($exportado, 2, '.', '') . '</cbc:PaidAmount>' . "\n";
+                $xml .= '      <cbc:InstructionID>04</cbc:InstructionID>' . "\n";
+                $xml .= '    </sac:BillingPayment>' . "\n";
+            }
+            if ($gratuito > 0) {
+                $xml .= '    <sac:BillingPayment>' . "\n";
+                $xml .= '      <cbc:PaidAmount currencyID="' . $moneda . '">' . number_format($gratuito, 2, '.', '') . '</cbc:PaidAmount>' . "\n";
+                $xml .= '      <cbc:InstructionID>05</cbc:InstructionID>' . "\n";
+                $xml .= '    </sac:BillingPayment>' . "\n";
+            }
+
+            if ($otroCargo > 0) {
+                $xml .= '    <cac:AllowanceCharge>' . "\n";
+                $xml .= '      <cbc:ChargeIndicator>true</cbc:ChargeIndicator>' . "\n";
+                $xml .= '      <cbc:Amount currencyID="' . $moneda . '">' . number_format($otroCargo, 2, '.', '') . '</cbc:Amount>' . "\n";
+                $xml .= '    </cac:AllowanceCharge>' . "\n";
+            }
+
+            // Regla SUNAT 2278: siempre incluir TaxTotal de IGV (1000/IGV/VAT)
+            $xml .= '    <cac:TaxTotal>' . "\n";
+            $xml .= '      <cbc:TaxAmount currencyID="' . $moneda . '">' . number_format($mtoIgv, 2, '.', '') . '</cbc:TaxAmount>' . "\n";
+            $xml .= '      <cac:TaxSubtotal>' . "\n";
+            $xml .= '        <cbc:TaxAmount currencyID="' . $moneda . '">' . number_format($mtoIgv, 2, '.', '') . '</cbc:TaxAmount>' . "\n";
+            $xml .= '        <cac:TaxCategory>' . "\n";
+            $xml .= '          <cac:TaxScheme>' . "\n";
+            $xml .= '            <cbc:ID>1000</cbc:ID>' . "\n";
+            $xml .= '            <cbc:Name>IGV</cbc:Name>' . "\n";
+            $xml .= '            <cbc:TaxTypeCode>VAT</cbc:TaxTypeCode>' . "\n";
+            $xml .= '          </cac:TaxScheme>' . "\n";
+            $xml .= '        </cac:TaxCategory>' . "\n";
+            $xml .= '      </cac:TaxSubtotal>' . "\n";
+            $xml .= '    </cac:TaxTotal>' . "\n";
+
+            if (!empty($l['otros_tributos']) && is_array($l['otros_tributos'])) {
+                foreach ($l['otros_tributos'] as $ot) {
+                    $mtoOt = (float)($ot['mto'] ?? 0);
+                    if ($mtoOt <= 0) continue;
+                    $xml .= '    <cac:TaxTotal>' . "\n";
+                    $xml .= '      <cbc:TaxAmount currencyID="' . $moneda . '">' . number_format($mtoOt, 2, '.', '') . '</cbc:TaxAmount>' . "\n";
+                    $xml .= '      <cac:TaxSubtotal>' . "\n";
+                    $xml .= '        <cbc:TaxAmount currencyID="' . $moneda . '">' . number_format($mtoOt, 2, '.', '') . '</cbc:TaxAmount>' . "\n";
+                    $xml .= '        <cac:TaxCategory>' . "\n";
+                    $xml .= '          <cac:TaxScheme>' . "\n";
+                    $xml .= '            <cbc:ID>' . htmlspecialchars((string)$ot['ide'], ENT_XML1) . '</cbc:ID>' . "\n";
+                    $xml .= '            <cbc:Name>' . htmlspecialchars((string)$ot['nom'], ENT_XML1) . '</cbc:Name>' . "\n";
+                    $xml .= '            <cbc:TaxTypeCode>' . htmlspecialchars((string)$ot['cod'], ENT_XML1) . '</cbc:TaxTypeCode>' . "\n";
+                    $xml .= '          </cac:TaxScheme>' . "\n";
+                    $xml .= '        </cac:TaxCategory>' . "\n";
+                    $xml .= '      </cac:TaxSubtotal>' . "\n";
+                    $xml .= '    </cac:TaxTotal>' . "\n";
+                }
+            }
+
+            $xml .= '  </sac:SummaryDocumentsLine>' . "\n";
+        }
+
+        $xml .= '</SummaryDocuments>';
+        return $xml;
+    }
+
     private function buildInvoice(array $c, array $detalles, array $cliente): string {
         $cfg = $this->config;
         $xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
