@@ -1,0 +1,35 @@
+{
+  "name": "greenter/xmldsig",
+  "description": "Libreria para firmar XML según normativa de SUNAT en Facturación Electrónica",
+  "license": "BSD-2-Clause",
+  "keywords": [
+    "xml",
+    "xmldsig",
+    "signature",
+    "security",
+    "sunat"
+  ],
+  "homepage": "https://github.com/thegreenter/xmldsig",
+  "autoload": {
+    "psr-4": {
+      "Greenter\\XMLSecLibs\\": "src"
+    }
+  },
+  "require": {
+    "php": ">=8.1",
+    "ext-dom": "*",
+    "ext-libxml": "*",
+    "ext-openssl": "*"
+  },
+  "require-dev": {
+    "phpstan/phpstan": "^2.1",
+    "phpunit/phpunit": "^10.5"
+  },
+  "scripts": {
+    "test": "phpunit",
+    "analyse": "phpstan analyse --no-progress"
+  },
+  "config": {
+    "sort-packages": true
+  }
+}

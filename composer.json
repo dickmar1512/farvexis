@@ -1,5 +1,6 @@
 {
     "require": {
-        "robrichards/xmlseclibs": "^4.0"
+        "robrichards/xmlseclibs": "^4.0",
+        "greenter/lite": "^5.5"
     }
 }
