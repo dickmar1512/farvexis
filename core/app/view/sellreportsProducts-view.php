@@ -69,94 +69,131 @@
 			<div class="card-body">
 				<div class="row" style="display: flex; justify-content: center;">
 					<div class="col-md-10">
-						<?php if (isset($_GET["sd"]) && isset($_GET["ed"])): ?>
-							<?php if ($_GET["sd"] != "" && $_GET["ed"] != ""): ?>
-								<?php
-								$operations = array();
-								$total = 0;
-								$tv = 0;
-								$tc = 0;
-								$admin = UserData::getById($_SESSION["user_id"])->is_admin;
-
-								$operations = SellData::getAllByDateOpProductos($_GET["sd"], $_GET["ed"], 2, $_GET["userId"]);
-								?>
-
-								<?php if (count($operations) > 0): ?>
-									<?php $supertotal = 0; ?>
-									<table class="table table-bordered datatable" id="sellrepro">
-										<thead class="thead-dark">
-											<th>#</th>
-											<th>Cantidad</th>
-											<th>Producto</th>
-											<th>P.Unit.</th>
-											<th>Importe</th>
-											<th>Fecha</th>
-											<th>Comprobante</th>
-											<th>Usuario</th>
-										</thead>
-										<?php $i = 1;
-										foreach ($operations as $operation): 
-											$usuario = UserData::getById($operation->user_id);
-											$objProd = ProductData::getById($operation->product_id);
-											$tc += $operation->q * $objProd->price_in;
-										?>
-											<tr>
-												<td><?=$i++?></td>
-												<td><?=$operation->q?></td>
-												<td><?=$operation->prod?></td>
-												<td><?=number_format($operation->prec_alt, 2, '.', ',')?></td>
-												<td><?=number_format(($operation->q *$operation->prec_alt), 2, '.', ',')?></td>
-												<td><?=$operation->created_at?></td>
-												<td><?=$operation->serie . "-" . $operation->comprobante?>
-												<td><?=$usuario->username?></td>
-											</tr>
-											<?php
-											$total += number_format(($operation->q * $operation->prec_alt), 2, '.', ',');
-										endforeach;										
-										$tv += $total;
-										?>
-									</table>
-									<table class="table table-bordered table-hover">
-										<tr>
-											<th colspan="3" style="text-align: right;">Total de ventas :</th>
-											<th><?= number_format($total, 2, '.', ',') ?></th>
-										</tr>
-										<?php if ($admin == 1) { ?>
-											<tr>
-												<th colspan="3" style="text-align: right;">Total de capital :</th>
-												<th><?=number_format($tc, 2, '.', ',') ?></th>
-											</tr>
-											<tr>
-												<th colspan="3" style="text-align: right;">Total de Ganancia :</th>
-												<th><?= number_format(($tv - $tc), 2, '.', ',') ?></th>
-											</tr>
-										<?php }
-										?>
-									</table>
-									<div class="clearfix"></div>
-								<?php else:
-									// si no hay operaciones
-									?>
-									<script>
-										$("#wellcome").hide();
-									</script>
-									<div class="jumbotron">
-										<h2>No hay operaciones</h2>
-										<p>El rango de fechas seleccionado no proporciono ningun resultado de operaciones.</p>
-									</div>
-								<?php endif; ?>
-							<?php else: ?>
-								<script>
-									$("#wellcome").hide();
-								</script>
-								<div class="jumbotron">
-									<h2>Fecha Incorrectas</h2>
-									<p>Puede ser que no selecciono un rango de fechas, o el rango seleccionado es incorrecto.</p>
-								</div>
-							<?php endif; ?>
-						<?php endif; ?>
+                        <div id="loading" style="display: none; text-align: center; padding: 20px;">
+                            <i class="fas fa-spinner fa-spin fa-2x"></i> Procesando...
+                        </div>
+                        <div id="error-message" class="jumbotron" style="display: none;">
+                            <h2 id="error-title"></h2>
+                            <p id="error-text"></p>
+                        </div>
+                        
+                        <div id="results-container" style="display: none;">
+                            <table class="table table-bordered table-hover" id="sellrepro">
+                                <thead class="thead-dark">
+                                    <tr>
+                                        <th>#</th>
+                                        <th>Cantidad</th>
+                                        <th>Producto</th>
+                                        <th>P.Unit.</th>
+                                        <th>Importe</th>
+                                        <th>Fecha</th>
+                                        <th>Comprobante</th>
+                                        <th>Usuario</th>
+                                    </tr>
+                                </thead>
+                                <tbody></tbody>
+                            </table>
+                            <table class="table table-bordered table-hover mt-3" id="totals-table">
+                                <tbody>
+                                    <tr>
+                                        <th colspan="3" style="text-align: right;">Total de ventas :</th>
+                                        <th id="total-ventas"></th>
+                                    </tr>
+                                    <tr class="admin-only" style="display: none;">
+                                        <th colspan="3" style="text-align: right;">Total de capital :</th>
+                                        <th id="total-capital"></th>
+                                    </tr>
+                                    <tr class="admin-only" style="display: none;">
+                                        <th colspan="3" style="text-align: right;">Total de Ganancia :</th>
+                                        <th id="total-ganancia"></th>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
 					</div>
 				</div>
 			</div>					
+
+<script>
+$(document).ready(function() {
+    $('form').on('submit', function(e) {
+        e.preventDefault();
+        
+        const sd = $('input[name="sd"]').val();
+        const ed = $('input[name="ed"]').val();
+        const userId = $('select[name="userId"]').val();
+        
+        $('#results-container').hide();
+        $('#error-message').hide();
+        $('#loading').show();
+        
+        if ($.fn.DataTable.isDataTable('#sellrepro')) {
+            $('#sellrepro').DataTable().destroy();
+        }
+        
+        $.get('./?action=sellreportsproducts_ajax', { sd: sd, ed: ed, userId: userId }, function(response) {
+            $('#loading').hide();
+            
+            if (!response.success) {
+                $('#error-title').text('Error o Fechas Incorrectas');
+                $('#error-text').text(response.message || 'El rango seleccionado es incorrecto.');
+                $('#error-message').show();
+                return;
+            }
+            
+            if (response.data.length === 0) {
+                $('#error-title').text('No hay operaciones');
+                $('#error-text').text('El rango de fechas seleccionado no proporcionó ningún resultado de operaciones.');
+                $('#error-message').show();
+                return;
+            }
+            
+            let tbody = '';
+            response.data.forEach(function(row) {
+                tbody += `<tr>
+                    <td>${row.index}</td>
+                    <td>${row.q}</td>
+                    <td>${row.prod}</td>
+                    <td>${row.prec_alt}</td>
+                    <td>${row.importe}</td>
+                    <td>${row.created_at}</td>
+                    <td>${row.comprobante}</td>
+                    <td>${row.usuario}</td>
+                </tr>`;
+            });
+            
+            $('#sellrepro tbody').html(tbody);
+            
+            $('#total-ventas').text(response.total);
+            if(response.is_admin) {
+                $('.admin-only').show();
+                $('#total-capital').text(response.tc);
+                $('#total-ganancia').text(response.ganancia);
+            } else {
+                $('.admin-only').hide();
+            }
+            
+            $('#results-container').show();
+            
+            $('#sellrepro').DataTable({
+                "language": {
+                    "url": "//cdn.datatables.net/plug-ins/1.10.24/i18n/Spanish.json"
+                }
+            });
+        }, 'json').fail(function() {
+            $('#loading').hide();
+            $('#error-title').text('Error del servidor');
+            $('#error-text').text('No se pudo completar la petición.');
+            $('#error-message').show();
+        });
+    });
+    
+    // Automatically trigger submission if dates are present in URL on first load
+    const urlParams = new URLSearchParams(window.location.search);
+    if(urlParams.get('sd') && urlParams.get('ed')) {
+        $('form').submit();
+    }
+});
+</script>					
 	<br><br>
 </section>

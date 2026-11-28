@@ -239,10 +239,14 @@ class SellData
 
 	public static function getSells($inicio, $fin, $user_id)
 	{
-		$sql = "select * from " . self::$tablename . " where operation_type_id=2 AND tipo_comprobante NOT IN (60, 65, 70) AND estado = 1 ";
+		$sucursal_id = (int)($_SESSION['sucursal_id'] ?? 1);
+		$sql = "SELECT DISTINCT s.* FROM " . self::$tablename . " s 
+				JOIN operation o ON s.id = o.sell_id 
+				JOIN product p ON o.product_id = p.id 
+				WHERE s.operation_type_id=2 AND s.tipo_comprobante NOT IN (60, 65, 70) AND s.estado = 1 AND p.sucursal_id = $sucursal_id ";
 
 		if ($user_id != 0) {
-			$sql .= " and user_id = $user_id ";
+			$sql .= " and s.user_id = $user_id ";
 		}
 
 		if ($inicio == "" && $fin == "") {
@@ -250,7 +254,7 @@ class SellData
 			$fin = date('Y-m-d H:i:s');
 		}
 
-		$sql .= " and  date(created_at) >= '" . $inicio . "' and date(created_at) <= '" . $fin . "' order by created_at desc";
+		$sql .= " and date(s.created_at) >= '" . $inicio . "' and date(s.created_at) <= '" . $fin . "' order by s.created_at desc";
 		$query = Executor::doit($sql);
 		return Model::many($query[0], new SellData());
 	}
@@ -303,41 +307,46 @@ class SellData
 
 	public static function getSellsOv()
 	{
-		$sql = "select * from " . self::$tablename . " where operation_type_id=2 AND tipo_comprobante=70  AND estado = 1 order by created_at desc";
+		$sucursal_id = (int)($_SESSION['sucursal_id'] ?? 1);
+		$sql = "SELECT DISTINCT s.* FROM " . self::$tablename . " s JOIN operation o ON s.id = o.sell_id JOIN product p ON o.product_id = p.id WHERE s.operation_type_id=2 AND s.tipo_comprobante=70 AND s.estado = 1 AND p.sucursal_id = $sucursal_id ORDER BY s.created_at DESC";
 		$query = Executor::doit($sql);
 		return Model::many($query[0], new SellData());
 	}
 
 	public static function getSellsXfechaOv($inicio, $fin)
 	{
-		$sql = "select * from " . self::$tablename .
-			" where  date(created_at) >= '$inicio' " .
-			"and date(created_at) <= '$fin' " .
-			"and operation_type_id=2 AND tipo_comprobante =70 AND estado = 1 order by created_at desc";
+		$sucursal_id = (int)($_SESSION['sucursal_id'] ?? 1);
+		$sql = "SELECT DISTINCT s.* FROM " . self::$tablename . " s JOIN operation o ON s.id = o.sell_id JOIN product p ON o.product_id = p.id " .
+			" WHERE DATE(s.created_at) >= '$inicio' " .
+			" AND DATE(s.created_at) <= '$fin' " .
+			" AND s.operation_type_id=2 AND s.tipo_comprobante =70 AND s.estado = 1 AND p.sucursal_id = $sucursal_id ORDER BY s.created_at DESC";
 		$query = Executor::doit($sql);
 		return Model::many($query[0], new SellData());
 	}
 
 	public static function getSellsXfechaUsuarioOv($inicio, $fin, $user_id)
 	{
-		$sql = "select * from " . self::$tablename .
-			" where  date(created_at) >= '$inicio' " .
-			"and date(created_at) <= '$fin' " .
-			"and operation_type_id=2 AND tipo_comprobante=70 AND estado = 1 and user_id = '$user_id' order by created_at desc";
+		$sucursal_id = (int)($_SESSION['sucursal_id'] ?? 1);
+		$sql = "SELECT DISTINCT s.* FROM " . self::$tablename . " s JOIN operation o ON s.id = o.sell_id JOIN product p ON o.product_id = p.id " .
+			" WHERE DATE(s.created_at) >= '$inicio' " .
+			" AND DATE(s.created_at) <= '$fin' " .
+			" AND s.operation_type_id=2 AND s.tipo_comprobante=70 AND s.estado = 1 AND s.user_id = '$user_id' AND p.sucursal_id = $sucursal_id ORDER BY s.created_at DESC";
 		$query = Executor::doit($sql);
 		return Model::many($query[0], new SellData());
 	}
 
 	public static function getProformas()
 	{
-		$sql = "select * from " . self::$tablename . " where operation_type_id=2 AND estado = 2 order by created_at desc";
+		$sucursal_id = (int)($_SESSION['sucursal_id'] ?? 1);
+		$sql = "SELECT DISTINCT s.* FROM " . self::$tablename . " s JOIN operation o ON s.id = o.sell_id JOIN product p ON o.product_id = p.id WHERE s.operation_type_id=2 AND s.estado = 2 AND p.sucursal_id = $sucursal_id ORDER BY s.created_at DESC";
 		$query = Executor::doit($sql);
 		return Model::many($query[0], new SellData());
 	}
 
 	public static function getSellsUnBoxed()
 	{
-		$sql = "select id, serie, comprobante, total, created_at, estado, tipo_pago, tipo_comprobante, GetUserName(user_id) as user from " . self::$tablename . " where estado = 1 and operation_type_id=2 AND tipo_comprobante NOT IN (60,65,70) and box_id is NULL order by created_at desc";
+		$sucursal_id = (int)($_SESSION['sucursal_id'] ?? 1);
+		$sql = "SELECT DISTINCT s.id, s.serie, s.comprobante, s.total, s.created_at, s.estado, s.tipo_pago, s.tipo_comprobante, GetFullNameUser(s.user_id) as user FROM " . self::$tablename . " s JOIN operation o ON s.id = o.sell_id JOIN product p ON o.product_id = p.id WHERE s.estado = 1 AND s.operation_type_id=2 AND s.tipo_comprobante NOT IN (60,65,70) AND s.box_id is NULL AND p.sucursal_id = $sucursal_id ORDER BY s.created_at DESC";
 		$query = Executor::doit($sql);
 		return Model::many($query[0], new SellData());
 	}
@@ -351,24 +360,33 @@ class SellData
 
 	public static function getRes()
 	{
-		$sql = "select * from " . self::$tablename . " where estado=1 and operation_type_id=1 order by created_at desc";
+		$sucursal_id = (int)($_SESSION['sucursal_id'] ?? 1);
+		$sql = "SELECT DISTINCT s.* FROM " . self::$tablename . " s 
+				JOIN operation o ON s.id = o.sell_id 
+				JOIN product p ON o.product_id = p.id 
+				WHERE s.estado=1 AND s.operation_type_id=1 AND p.sucursal_id = $sucursal_id 
+				ORDER BY s.created_at DESC";
 		$query = Executor::doit($sql);
 		return Model::many($query[0], new SellData());
 	}
 
 	public static function getResAnuladas($start = null, $end = null, $user_id = 0)
 	{
-		$sql = "select * from " . self::$tablename . " where estado=0 and operation_type_id=1 ";
+		$sucursal_id = (int)($_SESSION['sucursal_id'] ?? 1);
+		$sql = "SELECT DISTINCT s.* FROM " . self::$tablename . " s 
+				JOIN operation o ON s.id = o.sell_id 
+				JOIN product p ON o.product_id = p.id 
+				WHERE s.estado=0 AND s.operation_type_id=1 AND p.sucursal_id = $sucursal_id ";
 
 		if ($start != null && $end != null) {
-			$sql .= " and (date(created_at) >= \"$start\" and date(created_at) <= \"$end\") ";
+			$sql .= " and (date(s.created_at) >= \"$start\" and date(s.created_at) <= \"$end\") ";
 		}
 
 		if ($user_id != 0) {
-			$sql .= " and user_id = $user_id ";
+			$sql .= " and s.user_id = $user_id ";
 		}
 
-		$sql .= " order by created_at desc";
+		$sql .= " order by s.created_at desc";
 		$query = Executor::doit($sql);
 		return Model::many($query[0], new SellData());
 	}
@@ -419,67 +437,83 @@ class SellData
 
 	public static function getAllByDateOp($start, $end, $op)
 	{
-		$sql = "select * from " . self::$tablename . " where estado=1 and date(created_at) >= \"$start\" and date(created_at) <= \"$end\" and operation_type_id=$op order by created_at desc";
+		$sucursal_id = (int)($_SESSION['sucursal_id'] ?? 1);
+		$sql = "SELECT DISTINCT s.* FROM " . self::$tablename . " s 
+				JOIN operation o ON s.id = o.sell_id 
+				JOIN product p ON o.product_id = p.id 
+				WHERE s.estado=1 AND DATE(s.created_at) >= \"$start\" AND DATE(s.created_at) <= \"$end\" AND s.operation_type_id=$op AND p.sucursal_id = $sucursal_id 
+				ORDER BY s.created_at DESC";
 		$query = Executor::doit($sql);
 		return Model::many($query[0], new SellData());
-
 	}
 
 	public static function getAllByDateBCOp($clientid, $start, $end, $op)
 	{
-		$sql = "select * from " . self::$tablename . " where estado=1 and date(created_at) >= \"$start\" and date(created_at) <= \"$end\" and person_id=$clientid  and operation_type_id=$op order by created_at desc";
+		$sucursal_id = (int)($_SESSION['sucursal_id'] ?? 1);
+		$sql = "SELECT DISTINCT s.* FROM " . self::$tablename . " s 
+				JOIN operation o ON s.id = o.sell_id 
+				JOIN product p ON o.product_id = p.id 
+				WHERE s.estado=1 AND DATE(s.created_at) >= \"$start\" AND DATE(s.created_at) <= \"$end\" AND s.person_id=$clientid AND s.operation_type_id=$op AND p.sucursal_id = $sucursal_id 
+				ORDER BY s.created_at DESC";
 		$query = Executor::doit($sql);
 		return Model::many($query[0], new SellData());
-
 	}
 
 	public static function getAllByDateOpProductos($start, $end, $op, $user_id)
 	{
-		$sql = "select a.serie,a.comprobante,a.total, b.q, b.product_id, GetFullNameProduct(b.product_id) prod,b.prec_alt, b.created_at, a.user_id, GetFullNameUser(a.user_id) AS vendedor
-         from " . self::$tablename . " a, operation b 
-         where a.estado=1 and b.estado=1 and date(a.created_at) >= \"$start\" 
-         and date(a.created_at) <= \"$end\" 
-          and a.operation_type_id=$op 
-         AND a.id = b.sell_id ";
+		$sucursal_id = (int)($_SESSION['sucursal_id'] ?? 1);
+		$sql = "SELECT a.serie, a.comprobante, a.total, b.q, b.product_id, GetFullNameProduct(b.product_id) prod, b.prec_alt, b.created_at, a.user_id, GetFullNameUser(a.user_id) AS vendedor
+         FROM " . self::$tablename . " a
+		 JOIN operation b ON a.id = b.sell_id
+		 JOIN product p ON b.product_id = p.id
+         WHERE a.estado=1 AND b.estado=1 AND DATE(a.created_at) >= \"$start\" 
+         AND DATE(a.created_at) <= \"$end\" 
+         AND a.operation_type_id=$op 
+		 AND p.sucursal_id = $sucursal_id ";
 
 		if ($user_id <> 0) {
-			$sql .= "and a.user_id = \"$user_id\" ";
+			$sql .= "AND a.user_id = \"$user_id\" ";
 		}
-		$sql .= "order by a.created_at desc";
+		$sql .= "ORDER BY a.created_at DESC";
 
 		$query = Executor::doit($sql);
 		return Model::many($query[0], new SellData());
-
 	}
 
 	/*****Agregue esto para kardex*****/
 	public static function getAllByKardexProd($idprod, $start, $end)
 	{
-		$sql = "select GetFullNameProduct(a.product_id) prod, GetFullNamePerson(b.person_id) nombre, " .
+		$sucursal_id = (int)($_SESSION['sucursal_id'] ?? 1);
+		$sql = "SELECT GetFullNameProduct(a.product_id) prod, GetFullNamePerson(b.person_id) nombre, " .
 			"CONCAT(b.serie,'-',b.comprobante) comp, " .
 			"(CASE a.operation_type_id WHEN 2 THEN 'VENTA' ELSE 'COMPRA' END) tipo, " .
-			"a.q,a.prec_alt,a.descuento,a.cu,a.created_at " .
-			"from operation a, " . self::$tablename . " b " .
-			"where a.sell_id = b.id and a.estado=1 and b.estado=1 " .
-			"and date(a.created_at) >= '$start' " .
-			"and date(a.created_at) <= '$end' " .
-			"and a.product_id='$idprod'  " .
-			"order by created_at desc";
+			"a.q, a.prec_alt, a.descuento, a.cu, a.created_at " .
+			"FROM operation a " .
+			"JOIN " . self::$tablename . " b ON a.sell_id = b.id " .
+			"JOIN product p ON a.product_id = p.id " .
+			"WHERE a.estado=1 AND b.estado=1 AND p.sucursal_id = $sucursal_id " .
+			"AND DATE(a.created_at) >= '$start' " .
+			"AND DATE(a.created_at) <= '$end' " .
+			"AND a.product_id='$idprod' " .
+			"ORDER BY a.created_at DESC";
 		$query = Executor::doit($sql);
 		return Model::many($query[0], new SellData());
 	}
 
 	public static function getAllByKardex($start, $end)
 	{
-		$sql = "select GetFullNameProduct(a.product_id) prod, GetFullNamePerson(b.person_id) nombre, " .
+		$sucursal_id = (int)($_SESSION['sucursal_id'] ?? 1);
+		$sql = "SELECT GetFullNameProduct(a.product_id) prod, GetFullNamePerson(b.person_id) nombre, " .
 			"CONCAT(b.serie,'-',b.comprobante) comp, " .
 			"(CASE a.operation_type_id WHEN 2 THEN 'VENTA' ELSE 'COMPRA' END) tipo, " .
-			"a.q,a.prec_alt,a.descuento,a.cu,a.created_at " .
-			"from operation a, " . self::$tablename . " b " .
-			"where a.sell_id = b.id " .
-			"and date(a.created_at) >= '$start' " .
-			"and date(a.created_at) <= '$end' " .
-			"order by created_at desc";
+			"a.q, a.prec_alt, a.descuento, a.cu, a.created_at " .
+			"FROM operation a " .
+			"JOIN " . self::$tablename . " b ON a.sell_id = b.id " .
+			"JOIN product p ON a.product_id = p.id " .
+			"WHERE p.sucursal_id = $sucursal_id " .
+			"AND DATE(a.created_at) >= '$start' " .
+			"AND DATE(a.created_at) <= '$end' " .
+			"ORDER BY a.created_at DESC";
 		$query = Executor::doit($sql);
 		return Model::many($query[0], new SellData());
 	}
@@ -688,9 +722,14 @@ class SellData
 
 	public static function getSystemLog()
 	{
-		$sql = "SELECT s.id, s.created_at, u.name, u.lastname, s.operation_type_id, s.estado, s.total, s.tipo_comprobante, s.serie, s.comprobante 
+		$sucursal_id = (int)($_SESSION['sucursal_id'] ?? 1);
+		$sql = "SELECT DISTINCT s.id, s.created_at, pers.nombres as name, pers.apellido_paterno as lastname, s.operation_type_id, s.estado, s.total, s.tipo_comprobante, s.serie, s.comprobante 
 				FROM " . self::$tablename . " s
-				LEFT JOIN user u ON s.user_id = u.id
+				JOIN operation o ON s.id = o.sell_id
+				JOIN product prod ON o.product_id = prod.id
+				JOIN user u ON s.user_id = u.id
+				JOIN persona pers ON u.persona_id = pers.id
+				WHERE prod.sucursal_id = $sucursal_id
 				ORDER BY s.created_at DESC LIMIT 1000";
 		$query = Executor::doit($sql);
 		

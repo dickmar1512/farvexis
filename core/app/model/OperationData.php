@@ -240,22 +240,19 @@ class OperationData
 	/*REVISA ID DE LAS SOLICITUDADES MAS VENDIDAS*/
 	public static function getAllByDateVendido($start, $end)
 	{
-		//$sql = "select product_id,COUNT(product_id)*q AS VENTAS   from ".self::$tablename." 
-		$sql = "select product_id,sum(q) AS VENTAS   from " . self::$tablename . " 
- 			where 
- 			estado = 1 and
- 			date(created_at) >= \"$start\" and 
- 			date(created_at) <= \"$end\" and
- 			operation_type_id = 2
- 			group by product_id 
- 			order by VENTAS desc  LIMIT 5";
+		$sucursal_id = (int)($_SESSION['sucursal_id'] ?? 1);
+		$sql = "SELECT o.product_id, SUM(o.q) AS VENTAS FROM " . self::$tablename . " o 
+				JOIN product p ON o.product_id = p.id 
+				WHERE o.estado = 1 AND DATE(o.created_at) >= \"$start\" AND DATE(o.created_at) <= \"$end\" AND o.operation_type_id = 2 AND p.sucursal_id = $sucursal_id 
+				GROUP BY o.product_id 
+				ORDER BY VENTAS DESC LIMIT 5";
 
 		if ($start == $end) {
-			$sql = "select  product_id,sum(q) AS VENTAS from " . self::$tablename . " 
-				where estado = 1 and date(created_at) = \"$start\" and
- 				operation_type_id = 2
- 				group by product_id 
- 				order by VENTAS desc  LIMIT 5";
+			$sql = "SELECT o.product_id, SUM(o.q) AS VENTAS FROM " . self::$tablename . " o 
+					JOIN product p ON o.product_id = p.id 
+					WHERE o.estado = 1 AND DATE(o.created_at) = \"$start\" AND o.operation_type_id = 2 AND p.sucursal_id = $sucursal_id 
+					GROUP BY o.product_id 
+					ORDER BY VENTAS DESC LIMIT 5";
 		}
 
 		$query = Executor::doit($sql);
@@ -508,6 +505,7 @@ class OperationData
 
 	public static function getMonthlySalesSummary($sd = null, $ed = null)
 	{
+		$sucursal_id = (int)($_SESSION['sucursal_id'] ?? 1);
 		$sql = "SELECT 
 					p.id,
 					p.name,
@@ -518,14 +516,14 @@ class OperationData
 					COUNT(DISTINCT YEAR(o.created_at), MONTH(o.created_at)) as total_months,
 					IFNULL(SUM(o.q) / NULLIF(COUNT(DISTINCT YEAR(o.created_at), MONTH(o.created_at)), 0), 0) as avg_qty_month
 				FROM product p
-				INNER JOIN operation o ON p.id = o.product_id AND o.operation_type_id = 2 AND o.estado = 1";
+				INNER JOIN operation o ON p.id = o.product_id AND o.operation_type_id = 2 AND o.estado = 1
+				WHERE p.is_active = 1 AND p.sucursal_id = $sucursal_id";
 
 		if ($sd && $ed) {
 			$sql .= " AND DATE(o.created_at) BETWEEN '$sd' AND '$ed' ";
 		}
 
-		$sql .= " WHERE p.is_active = 1
-				GROUP BY p.id
+		$sql .= " GROUP BY p.id
 				ORDER BY total_months DESC, total_qty DESC";
 		$query = Executor::doit($sql);
 		return Model::many($query[0], new OperationData());
@@ -533,6 +531,7 @@ class OperationData
 
 	public static function getMonthlySalesDetails($sd = null, $ed = null)
 	{
+		$sucursal_id = (int)($_SESSION['sucursal_id'] ?? 1);
 		$sql = "SELECT 
 					YEAR(o.created_at) as anio, 
 					MONTH(o.created_at) as mes, 
@@ -544,7 +543,7 @@ class OperationData
 				INNER JOIN product p ON o.product_id = p.id
 				WHERE o.operation_type_id = 2 
 				AND o.estado = 1
-				AND p.is_active = 1";
+				AND p.is_active = 1 AND p.sucursal_id = $sucursal_id";
 
 		if ($sd && $ed) {
 			$sql .= " AND DATE(o.created_at) BETWEEN '$sd' AND '$ed' ";
@@ -558,13 +557,15 @@ class OperationData
 
 	public static function getStockBeforeDate($date)
 	{
-		$sql = "SELECT product_id, 
-					   SUM(CASE WHEN operation_type_id = 1 THEN q 
-								WHEN operation_type_id = 2 THEN -q 
+		$sucursal_id = (int)($_SESSION['sucursal_id'] ?? 1);
+		$sql = "SELECT o.product_id, 
+					   SUM(CASE WHEN o.operation_type_id = 1 THEN o.q 
+								WHEN o.operation_type_id = 2 THEN -o.q 
 								ELSE 0 END) as stock
-				FROM operation
-				WHERE DATE(created_at) < '$date' AND estado = 1
-				GROUP BY product_id";
+				FROM operation o
+				JOIN product p ON o.product_id = p.id
+				WHERE DATE(o.created_at) < '$date' AND o.estado = 1 AND p.sucursal_id = $sucursal_id
+				GROUP BY o.product_id";
 		$query = Executor::doit($sql);
 		$stocks = [];
 		while($r = $query[0]->fetch_array()){
@@ -575,14 +576,16 @@ class OperationData
 
 	public static function getMonthlyMovementsBetweenDates($sd, $ed)
 	{
-		$sql = "SELECT product_id,
-					   DATE_FORMAT(created_at, '%Y-%m') as mes,
-					   SUM(CASE WHEN operation_type_id = 1 THEN q ELSE 0 END) as purchase_qty,
-					   SUM(CASE WHEN operation_type_id = 2 THEN q ELSE 0 END) as sales_qty,
-					   SUM(CASE WHEN operation_type_id = 2 THEN q * prec_alt ELSE 0 END) as sales_amount
-				FROM operation
-				WHERE DATE(created_at) BETWEEN '$sd' AND '$ed' AND estado = 1
-				GROUP BY product_id, DATE_FORMAT(created_at, '%Y-%m')";
+		$sucursal_id = (int)($_SESSION['sucursal_id'] ?? 1);
+		$sql = "SELECT o.product_id,
+					   DATE_FORMAT(o.created_at, '%Y-%m') as mes,
+					   SUM(CASE WHEN o.operation_type_id = 1 THEN o.q ELSE 0 END) as purchase_qty,
+					   SUM(CASE WHEN o.operation_type_id = 2 THEN o.q ELSE 0 END) as sales_qty,
+					   SUM(CASE WHEN o.operation_type_id = 2 THEN o.q * o.prec_alt ELSE 0 END) as sales_amount
+				FROM operation o
+				JOIN product p ON o.product_id = p.id
+				WHERE DATE(o.created_at) BETWEEN '$sd' AND '$ed' AND o.estado = 1 AND p.sucursal_id = $sucursal_id
+				GROUP BY o.product_id, DATE_FORMAT(o.created_at, '%Y-%m')";
 		$query = Executor::doit($sql);
 		$movements = [];
 		while($r = $query[0]->fetch_array()){
@@ -597,6 +600,7 @@ class OperationData
 
 	public static function getSalesAndStockByProductReport($sd, $ed)
 	{
+		$sucursal_id = (int)($_SESSION['sucursal_id'] ?? 1);
 		$sql = "SELECT 
 					p.id as product_id,
 					p.name as producto,
@@ -608,7 +612,7 @@ class OperationData
 						 ELSE 0 END) as stock_final
 				FROM product p
 				LEFT JOIN operation op ON p.id = op.product_id AND op.estado = 1
-				WHERE p.is_active = 1
+				WHERE p.is_active = 1 AND p.sucursal_id = $sucursal_id
 				GROUP BY p.id
 				HAVING cantidad_vendida > 0 OR stock_final > 0
 				ORDER BY cantidad_vendida DESC, p.name ASC";
@@ -619,6 +623,7 @@ class OperationData
 
 	public static function getSalesSummary($sd, $ed)
 	{
+		$sucursal_id = (int)($_SESSION['sucursal_id'] ?? 1);
 		$sql = "SELECT p.name as producto,
 					   SUM(op.q) as qty,
 					   SUM(op.q * op.prec_alt) as total
@@ -626,6 +631,7 @@ class OperationData
 				JOIN product p ON p.id = op.product_id
 				WHERE op.operation_type_id = 2 
 				  AND op.estado = 1
+				  AND p.sucursal_id = $sucursal_id
 				  AND DATE(op.created_at) BETWEEN '$sd' AND '$ed'
 				GROUP BY p.id
 				ORDER BY total DESC";
@@ -639,6 +645,7 @@ class OperationData
 
 	public static function getBincartReport($sd, $ed, $user_id = 0)
 	{
+		$sucursal_id = (int)($_SESSION['sucursal_id'] ?? 1);
 		$sql = "SELECT 
 					op.created_at as fecha,
 					p.name as producto,
@@ -649,8 +656,8 @@ class OperationData
 					s.serie,
 					s.comprobante,
 					u.username as usuario,
-					u.name as user_name,
-					u.lastname as user_lastname,
+					pers.nombres as user_name,
+					pers.apellido_paterno as user_lastname,
 					op.operation_type_id,
 					op.q,
 					op.product_id
@@ -658,7 +665,8 @@ class OperationData
 				INNER JOIN product p ON op.product_id = p.id
 				LEFT JOIN sell s ON op.sell_id = s.id
 				LEFT JOIN user u ON s.user_id = u.id
-				WHERE op.estado = 1 AND DATE(op.created_at) BETWEEN '$sd' AND '$ed' ";
+				LEFT JOIN persona pers ON u.persona_id = pers.id
+				WHERE op.estado = 1 AND p.sucursal_id = $sucursal_id AND DATE(op.created_at) BETWEEN '$sd' AND '$ed' ";
 		
 		if ($user_id != 0) {
 			$sql .= " AND s.user_id = $user_id ";
@@ -769,6 +777,7 @@ class OperationData
 
 	public static function getPurchaseProposal($months_to_analyze)
 	{
+		$sucursal_id = (int)($_SESSION['sucursal_id'] ?? 1);
 		$sd = date("Y-m-d", strtotime("-$months_to_analyze months"));
 		$ed = date("Y-m-d");
 
@@ -779,7 +788,7 @@ class OperationData
                     COALESCE(SUM(CASE WHEN op.operation_type_id=2 AND op.estado=1 AND DATE(op.created_at) BETWEEN '$sd' AND '$ed' THEN op.q ELSE 0 END), 0) as total_sold
                 FROM product p
                 LEFT JOIN operation op ON p.id = op.product_id
-                WHERE p.is_active = 1
+                WHERE p.is_active = 1 AND p.sucursal_id = $sucursal_id
                 GROUP BY p.id
                 HAVING total_sold > 0";
 
