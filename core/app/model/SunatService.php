@@ -52,7 +52,30 @@ class SunatService {
 
         $pem = $this->cargarCertificadoPem();
 
-        $see = new See();
+        // Configurar SoapClient robusto para evitar "Error Fetching http headers" con SUNAT
+        @ini_set('default_socket_timeout', '120');
+        $streamContext = stream_context_create([
+            'ssl' => [
+                'verify_peer'       => false,
+                'verify_peer_name'  => false,
+                'allow_self_signed' => true,
+            ],
+            'http' => [
+                'protocol_version' => 1.1,
+                'header'           => "Connection: close\r\n",
+                'timeout'          => 120,
+            ],
+        ]);
+        $wsClient = new SoapClient('', [
+            'trace'              => true,
+            'exceptions'         => true,
+            'keep_alive'         => false,
+            'connection_timeout' => 60,
+            'cache_wsdl'         => WSDL_CACHE_NONE,
+            'stream_context'     => $streamContext,
+        ]);
+
+        $see = new See($wsClient);
         $see->setCertificate($pem);
 
         $ambiente = strtolower(trim((string)($this->config['ambiente'] ?? 'beta')));
@@ -168,14 +191,21 @@ class SunatService {
             $see = $this->buildSee();
             $doc = $this->buildDocumentoGreenter($comprobante, $detalles, $cliente);
 
-            // Generar y guardar XML firmado antes/durante el envío
-            $xmlFirmado = $see->getXmlSigned($doc);
-            $hash       = $this->extraerHashDeXml($xmlFirmado);
-            $this->guardar($this->carpetas['firma'], $nombre . '.xml', $xmlFirmado);
-            $this->guardar($this->carpetas['repo'], $nombre . '.xml', $xmlFirmado);
-            $this->log("GREENTER FIRMA: {$nombre}.xml firmado");
+            // Evitar que avisos E_DEPRECATED de PHP 8.x en vendor/greenter contaminen el XML
+            $prevErrLevel = error_reporting();
+            error_reporting($prevErrLevel & ~E_DEPRECATED & ~E_USER_DEPRECATED);
+            try {
+                // Generar y guardar XML firmado
+                $xmlFirmado = $see->getXmlSigned($doc);
+                $hash       = $this->extraerHashDeXml($xmlFirmado);
+                $this->guardar($this->carpetas['firma'], $nombre . '.xml', $xmlFirmado);
+                $this->guardar($this->carpetas['repo'], $nombre . '.xml', $xmlFirmado);
+                $this->log("GREENTER FIRMA: {$nombre}.xml firmado");
 
-            $result = $see->send($doc);
+                $result = $see->send($doc);
+            } finally {
+                error_reporting($prevErrLevel);
+            }
 
             if (!$result->isSuccess()) {
                 $err  = $result->getError();
@@ -296,7 +326,7 @@ class SunatService {
                 ->setUblVersion('2.1')
                 ->setTipoDoc($tipoDoc)
                 ->setSerie((string)$c['serie'])
-                ->setCorrelativo((string)(int)$c['correlativo'])
+                ->setCorrelativo(str_pad((string)(int)$c['correlativo'], 8, '0', STR_PAD_LEFT))
                 ->setFechaEmision($fechaEmi)
                 ->setTipDocAfectado($refTipo)
                 ->setNumDocfectado($refDoc)
@@ -305,15 +335,18 @@ class SunatService {
                 ->setTipoMoneda($moneda)
                 ->setCompany($company)
                 ->setClient($clientObj)
-                ->setMtoOperGravadas($gravado)
-                ->setMtoOperExoneradas($exonerado)
-                ->setMtoOperInafectas($inafecto)
-                ->setMtoOperGratuitas($gratuito)
                 ->setMtoIGV($igvTotal)
                 ->setTotalImpuestos($igvTotal)
                 ->setMtoImpVenta($total)
                 ->setDetails($items)
                 ->setLegends($legends);
+            if ($gravado > 0) $note->setMtoOperGravadas($gravado);
+            if ($exonerado > 0) $note->setMtoOperExoneradas($exonerado);
+            if ($inafecto > 0) $note->setMtoOperInafectas($inafecto);
+            if ($gratuito > 0) {
+                $note->setMtoOperGratuitas($gratuito);
+                $note->setMtoIGVGratuitas(0.00);
+            }
             return $note;
         }
 
@@ -322,15 +355,11 @@ class SunatService {
             ->setTipoOperacion('0101')
             ->setTipoDoc($tipoDoc)
             ->setSerie((string)$c['serie'])
-            ->setCorrelativo((string)(int)$c['correlativo'])
+            ->setCorrelativo(str_pad((string)(int)$c['correlativo'], 8, '0', STR_PAD_LEFT))
             ->setFechaEmision($fechaEmi)
             ->setTipoMoneda($moneda)
             ->setCompany($company)
             ->setClient($clientObj)
-            ->setMtoOperGravadas($gravado)
-            ->setMtoOperExoneradas($exonerado)
-            ->setMtoOperInafectas($inafecto)
-            ->setMtoOperGratuitas($gratuito)
             ->setMtoIGV($igvTotal)
             ->setTotalImpuestos($igvTotal)
             ->setValorVenta($valorVenta)
@@ -338,6 +367,14 @@ class SunatService {
             ->setMtoImpVenta($total)
             ->setDetails($items)
             ->setLegends($legends);
+
+        if ($gravado > 0) $invoice->setMtoOperGravadas($gravado);
+        if ($exonerado > 0) $invoice->setMtoOperExoneradas($exonerado);
+        if ($inafecto > 0) $invoice->setMtoOperInafectas($inafecto);
+        if ($gratuito > 0) {
+            $invoice->setMtoOperGratuitas($gratuito);
+            $invoice->setMtoIGVGratuitas(0.00);
+        }
 
         $condPago = strtoupper((string)($c['condicion_pago'] ?? 'CONTADO'));
         if ($condPago === 'CREDITO') {
@@ -410,13 +447,15 @@ class SunatService {
                     ->setClienteTipo($tipDocCli)
                     ->setClienteNro($numDocCli)
                     ->setTotal(round((float)($l['tot_imp_cpe'] ?? 0), 2))
-                    ->setMtoOperGravadas(round((float)($l['tot_val_gravado'] ?? 0), 2))
-                    ->setMtoOperExoneradas(round((float)($l['tot_val_exonerado'] ?? 0), 2))
-                    ->setMtoOperInafectas(round((float)($l['tot_val_inafecto'] ?? 0), 2))
-                    ->setMtoOperExportacion(round((float)($l['tot_val_exportado'] ?? 0), 2))
-                    ->setMtoOperGratuitas(round((float)($l['tot_val_gratuito'] ?? 0), 2))
-                    ->setMtoOtrosCargos(round((float)($l['tot_otro_cargo'] ?? 0), 2))
+                    ->setPorcentajeIgv((float)($this->config['igv_porcentaje'] ?? 18))
                     ->setMtoIGV(round((float)($l['mto_igv'] ?? 0), 2));
+
+                if ((float)($l['tot_val_gravado'] ?? 0) > 0) $det->setMtoOperGravadas(round((float)$l['tot_val_gravado'], 2));
+                if ((float)($l['tot_val_exonerado'] ?? 0) > 0) $det->setMtoOperExoneradas(round((float)$l['tot_val_exonerado'], 2));
+                if ((float)($l['tot_val_inafecto'] ?? 0) > 0) $det->setMtoOperInafectas(round((float)$l['tot_val_inafecto'], 2));
+                if ((float)($l['tot_val_exportado'] ?? 0) > 0) $det->setMtoOperExportacion(round((float)$l['tot_val_exportado'], 2));
+                if ((float)($l['tot_val_gratuito'] ?? 0) > 0) $det->setMtoOperGratuitas(round((float)$l['tot_val_gratuito'], 2));
+                if ((float)($l['tot_otro_cargo'] ?? 0) > 0) $det->setMtoOtrosCargos(round((float)$l['tot_otro_cargo'], 2));
 
                 if (!empty($l['otros_tributos']) && is_array($l['otros_tributos'])) {
                     foreach ($l['otros_tributos'] as $ot) {
@@ -444,15 +483,22 @@ class SunatService {
                 ->setCompany($this->buildCompany())
                 ->setDetails($details);
 
-            // Generar y guardar XML firmado con Greenter
-            $xmlFirmado = $see->getXmlSigned($summary);
-            $hash       = $this->extraerHashDeXml($xmlFirmado);
-            $this->guardar($this->carpetas['firma'], $nombre . '.xml', $xmlFirmado);
-            $this->guardar($this->carpetas['repo'], $nombre . '.xml', $xmlFirmado);
-            $this->log("GREENTER FIRMA RC: {$nombre}.xml firmado");
+            // Evitar que avisos E_DEPRECATED de PHP 8.x contaminen el XML
+            $prevErrLevel = error_reporting();
+            error_reporting($prevErrLevel & ~E_DEPRECATED & ~E_USER_DEPRECATED);
+            try {
+                // Generar y guardar XML firmado con Greenter
+                $xmlFirmado = $see->getXmlSigned($summary);
+                $hash       = $this->extraerHashDeXml($xmlFirmado);
+                $this->guardar($this->carpetas['firma'], $nombre . '.xml', $xmlFirmado);
+                $this->guardar($this->carpetas['repo'], $nombre . '.xml', $xmlFirmado);
+                $this->log("GREENTER FIRMA RC: {$nombre}.xml firmado");
 
-            // Enviar a SUNAT (sendSummary)
-            $res = $see->send($summary);
+                // Enviar a SUNAT (sendSummary)
+                $res = $see->send($summary);
+            } finally {
+                error_reporting($prevErrLevel);
+            }
             if (!$res->isSuccess()) {
                 $err  = $res->getError();
                 $code = $err ? (string)$err->getCode() : 'ERR';
@@ -506,8 +552,27 @@ class SunatService {
      * Consultar el estado de un ticket de Resumen Diario (RC) o Baja (RA) en SUNAT con Greenter.
      */
     public function consultarTicket(string $ticket, string $nombre): array {
-        $see    = $this->buildSee();
-        $result = $see->getStatus($ticket);
+        $prevErrLevel = error_reporting();
+        error_reporting($prevErrLevel & ~E_DEPRECATED & ~E_USER_DEPRECATED);
+        try {
+            $result = null;
+            for ($intento = 1; $intento <= 2; $intento++) {
+                $see    = $this->buildSee();
+                $result = $see->getStatus($ticket);
+                if ($result->isSuccess()) {
+                    break;
+                }
+                $errMsg = $result->getError() ? (string)$result->getError()->getMessage() : '';
+                if ($intento < 2 && stripos($errMsg, 'Error Fetching http headers') !== false) {
+                    $this->log("GREENTER getStatus [{$ticket}]: Reintentando por Error Fetching http headers...");
+                    usleep(800000);
+                    continue;
+                }
+                break;
+            }
+        } finally {
+            error_reporting($prevErrLevel);
+        }
 
         if (!$result->isSuccess()) {
             $err  = $result->getError();
