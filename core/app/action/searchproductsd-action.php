@@ -3,7 +3,7 @@
  * Buscador de productos para Salidas Diversas
  */
 if(isset($_GET["product"]) && $_GET["product"] != ""):
-    $products = ProductData::getLike(htmlspecialchars($_GET["product"], ENT_NOQUOTES, "UTF-8"));
+    $products = ProductData::getLikeBySucursal(htmlspecialchars($_GET["product"], ENT_NOQUOTES, "UTF-8"));
     if(count($products) > 0):
 ?>
 <div class="table-responsive">

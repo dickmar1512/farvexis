@@ -4,7 +4,7 @@ header("Content-Type: text/html;charset=utf-8");
 if(isset($_GET["product"]) && $_GET["product"]!=""):?>
 	<?php
 //$products = ProductData::getLike(utf8_decode($_GET["product"]));
-$products = ProductData::getLike(htmlspecialchars($_GET["product"],ENT_NOQUOTES,"UTF-8"));
+$products = ProductData::getLikeBySucursal(htmlspecialchars($_GET["product"],ENT_NOQUOTES,"UTF-8"));
 //htmlspecialchars($str, ENT_NOQUOTES, "UTF-8")
 if(count($products)>0){
 	?>

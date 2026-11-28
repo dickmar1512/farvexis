@@ -1,6 +1,6 @@
 <?php
 $product = $_GET["product"];
-$products = ProductData::getLike($product); // getLike already filters by current sucursal
+$products = ProductData::getLikeBySucursal($product); // Enforce current sucursal only
 if (count($products) > 0) {
     ?>
     <table class="table table-bordered table-hover">

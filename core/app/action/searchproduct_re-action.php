@@ -1,6 +1,6 @@
 <?php
 if (isset($_GET["product"]) && $_GET["product"] != ""):
-    $products = ProductData::getLikeSinStock($_GET["product"]);
+    $products = ProductData::getLikeSinStockBySucursal($_GET["product"]);
     if (count($products) > 0): ?>
         <style>
             .res-card { border-radius: 8px; overflow: hidden; transition: transform 0.2s; }

@@ -212,7 +212,7 @@ $is_desc = UserData::getById($_SESSION["user_id"])->is_desc;
 $empresa_sunat = EmpresaData::getDatos();
 $default_igv = (!empty($empresa_sunat) && !empty($empresa_sunat->sunat_igv_tipo_defecto)) ? $empresa_sunat->sunat_igv_tipo_defecto : '20';
 if (isset($_GET["product"]) && $_GET["product"] != ""):
-    $products = ProductData::getLike(htmlspecialchars($_GET["product"], ENT_NOQUOTES, "UTF-8"));
+    $products = ProductData::getLikeBySucursal(htmlspecialchars($_GET["product"], ENT_NOQUOTES, "UTF-8"));
     if (count($products) > 0) {
         ?>
         <!-- Vista Desktop -->

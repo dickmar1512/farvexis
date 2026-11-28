@@ -1,7 +1,7 @@
 
 <?php if(isset($_GET["product"])):?>
 	<?php
-$products = ProductData::getLike($_GET["product"]);
+$products = ProductData::getLikeBySucursal($_GET["product"]);
 if(count($products)>0){
 	?>
 <h3>Resultados de la Busqueda</h3>
