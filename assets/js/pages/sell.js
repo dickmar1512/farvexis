@@ -534,21 +534,19 @@ var cuenta = 0;
 			url: './?action=generar_nombre_ajax',
 
 			success: function (rpta) {
-				console.log("generar_nombre_ajax: ", rpta);
-                console.log("generar_nombre_ajax: ", rpta.data);
 				var objDato = rpta.data;
-                console.log("objDato: ", objDato.name);
-				if (tipo == 1) {					
-					$("#comprobante_factura #rznSocialUsuario").val(objDato.name);
-					$("#comprobante_factura #codUbigeoCliente").val(objDato.ubigeo);
-					$("#comprobante_factura #desDireccionCliente").val(objDato.address1);
+				if (objDato) {
+					if (tipo == 1) {					
+						$("#comprobante_factura #rznSocialUsuario").val(objDato.name);
+						if (objDato.ubigeo) $("#comprobante_factura #codUbigeoCliente").val(objDato.ubigeo);
+						if (objDato.address1) $("#comprobante_factura #desDireccionCliente").val(objDato.address1);
+					}
+					else if (tipo == 3 || tipo == 4) {
+						$("#comprobante_boleta #rznSocialUsuario").val(objDato.name);
+						if (objDato.ubigeo) $("#comprobante_boleta #codUbigeoCliente").val(objDato.ubigeo);
+						if (objDato.address1) $("#comprobante_boleta #desDireccionCliente").val(objDato.address1);
+					}
 				}
-				else if (tipo == 3) {
-					$("#comprobante_boleta #rznSocialUsuario").val(objDato.name);
-					$("#comprobante_boleta #codUbigeoCliente").val(objDato.ubigeo);
-					$("#comprobante_boleta #desDireccionCliente").val(objDato.address1);
-				}
-
 			},
 		});
 	}

@@ -22,10 +22,10 @@ class CLSPHPMailer
 
 	private $host = "smtp.gmail.com";
 	private $dominio = "gmail.com";
-	private $de = "botica.au";
-	private $usuario = "botica.au@gmail.com";
-	private $clave = "kkon sgwz kipa koow"; //sbfi twaq trmc yuef
-	private $tituloCorreoMSG = "BOTICA ALFONZO UGARTE";
+	private $de = "TaroSoftware";
+	private $usuario = "tarosoftware2026@gmail.com";
+	private $clave = "fisa rrrl bdjn hjmj";
+	private $tituloCorreoMSG = "Taro Software";
 	private $fromname = 'AVISOS';
 	private $objMail;
 

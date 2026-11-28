@@ -1,4 +1,4 @@
-const { jsPDF } = window.jspdf;
+var { jsPDF } = window.jspdf;
 
 function getPrintableDataA4() {
     const raw = $('#datosComprobante').val();

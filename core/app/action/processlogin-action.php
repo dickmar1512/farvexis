@@ -49,7 +49,7 @@ if($found) {
     
     // Enviar correo (puedes mover esto a un proceso en segundo plano si es muy lento)
     $arraddress = $arrAddcc = array();
-    $asunto = "Acceso al sistema CAREPHARM";
+    $asunto = "Acceso al sistema";
     
     $mailer = new CLSPHPMailer();
     $cuerpo = ' <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f0f2f5; padding: 40px 0;font-family: Georgia, serif;">

@@ -1,5 +1,5 @@
  // Inicializar jsPDF
- const { jsPDF } = window.jspdf;
+ var { jsPDF } = window.jspdf;
 
  // Función para aplicar márgenes
  function applyMargins(doc, marginLeft, marginTop, marginRight, marginBottom) {
